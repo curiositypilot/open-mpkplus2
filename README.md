@@ -1,7 +1,8 @@
 # OPEN MPK4
 
-**Open firmware for the Akai MPK mini IV.** A looper, a harmony engine and a playable screen, in the keyboard you
-already own. Akai's bootloader stays untouched: back to stock any time.
+**Open firmware for the Akai MPK mini IV.** A MIDI looper, a harmony engine and a playable screen, in the keyboard
+you already own. It makes no sound itself: it plays your synths, DAW, sampler or modular over USB or the DIN MIDI out.
+Akai's bootloader stays untouched: back to stock any time.
 
 [![Instagram @gius.marci](https://img.shields.io/badge/Instagram-%40gius.marci-E4405F?logo=instagram&logoColor=white)](https://instagram.com/gius.marci)
 [![GitHub giusmarci](https://img.shields.io/badge/GitHub-giusmarci-181717?logo=github&logoColor=white)](https://github.com/giusmarci)
@@ -22,7 +23,7 @@ Follow: Instagram [@gius.marci](https://instagram.com/gius.marci) · GitHub [giu
 | **Harmony** | The keys play a scale, so nothing sounds wrong. The pads play its chords, or one of 53 styles, coloured by function. |
 | **9 wheel effects** | Every track has its own mod-wheel effect: GLIDE, BLOOM, RISE, SHIMMER, SWELL, SPREAD, STRUM, DENSITY, STUTTER. SHIFT + wheel picks one. |
 | **Step edit** | The pads are 8 steps; note, velocity, gate, probability, ratchet, accent. Polymeter up to 256 steps. |
-| **Clock** | Internal or following USB clock, clock out on USB and DIN. Works standalone from a USB power bank. |
+| **Clock** | Internal or following USB clock, clock out on USB and DIN. With DIN synths it runs without a computer, powered from any USB power bank. |
 | **Themes** | Seven screen themes, one dot-matrix type family, eased motion. |
 | **Arp and effects** | Arpeggiator, octaver, shadow harmony, drift, echo, strum, trance gate, ratchet, per track. |
 
