@@ -1,0 +1,31 @@
+OPEN MPK4
+Open replacement firmware and tools for the Akai Professional MPK mini IV.
+Licensed under the MIT License (see LICENSE), except the third-party code listed below.
+
+Trademarks and affiliation
+--------------------------
+OPEN MPK4 is an independent project. It is not affiliated with, endorsed by, sponsored by or supported by
+Akai Professional or inMusic Brands, Inc. "Akai Professional", "MPK" and "MPK mini" are trademarks of inMusic
+Brands, Inc.; they are used here only to name the hardware this firmware runs on.
+
+Akai's firmware
+---------------
+This repository and its releases contain no Akai firmware, bootloader or other Akai files. The flashing tools
+assemble an image on your own computer from Akai's stock firmware image, which tools/fetch_stock.py takes from
+Akai's own public installer (or from a file you already have) and checks against a pinned sha256.
+
+Third-party code (firmware/lib)
+-------------------------------
+TinyUSB 0.21.0 (firmware/lib/tinyusb, github.com/hathach/tinyusb)
+  MIT License. Copyright (c) 2012-2026, hathach (tinyusb.org) and contributors.
+  Full text: firmware/lib/tinyusb/LICENSE. Individual files carry their own copyright lines.
+
+ArteryTek AT32F402/405 firmware library v2.1.5 (firmware/lib/at32f402_405,
+github.com/ArteryTek/AT32F402_405_Firmware_Library)
+  BSD 3-Clause License. Copyright (c) 2022, Artery-MCU. Full text: firmware/lib/at32f402_405/LICENSE.
+  The driver files also carry Artery Technology's own notice in their headers.
+
+Arm CMSIS core headers (firmware/lib/at32f402_405/cmsis: cmsis_compiler.h, cmsis_gcc.h, cmsis_version.h,
+core_cm4.h, mpu_armv7.h)
+  Apache License 2.0. Copyright (c) 2009-2022 Arm Limited.
+  Full text: firmware/lib/at32f402_405/cmsis/LICENSE-Apache-2.0.

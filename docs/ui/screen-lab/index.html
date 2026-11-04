@@ -1,0 +1,1057 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>OPEN MPK4 Screen Lab</title>
+<style>
+  :root { --bg:#0c0c0d; --panel:#1d1d1f; --edge:#2c2c2f; --ink:#e7e3de; --dim:#8a8886; --acc:#ff3c10; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace; }
+  .wrap { max-width:820px; margin:0 auto; padding:24px 16px 40px; }
+  h1 { font-size:12px; letter-spacing:.12em; font-weight:500; margin:0 0 4px; }
+  .sub { color:var(--dim); margin:0 0 18px; }
+  .device { background:var(--panel); border-radius:14px; padding:16px; box-shadow:inset 0 0 0 1px var(--edge); }
+  .row { display:flex; gap:14px; align-items:stretch; }
+  .wheel { display:flex; flex-direction:column; align-items:center; gap:6px; color:var(--dim); font-size:10px; }
+  .wheel input { writing-mode:vertical-lr; direction:rtl; width:28px; flex:1; accent-color:var(--acc); }
+  .screen { flex:1; min-width:0; background:#050505; border-radius:6px; padding:8px; box-shadow:inset 0 0 0 1px #000, 0 0 0 1px var(--edge); }
+  canvas#scr { display:block; width:100%; aspect-ratio:2/1; image-rendering:pixelated; cursor:ns-resize; }
+  .pads { display:grid; grid-template-columns:repeat(4,1fr); gap:6px; margin-top:12px; }
+  .pad { aspect-ratio:2.6; border-radius:5px; background:#222; box-shadow:inset 0 0 0 1px #000; transition:background .06s; }
+  .ctrl { display:flex; flex-wrap:wrap; gap:6px; margin-top:12px; }
+  button { font:inherit; color:var(--ink); background:#2a2a2d; border:0; border-radius:6px; padding:6px 10px; cursor:pointer; }
+  button:hover { background:#353539; }
+  button.on { background:var(--ink); color:#111; }
+  button.rec.on { background:var(--acc); color:#fff; }
+  .meta { display:flex; justify-content:space-between; gap:12px; flex-wrap:wrap; color:var(--dim); margin-top:12px; }
+  .phys { display:flex; align-items:center; gap:10px; color:var(--dim); margin-top:18px; }
+  canvas#mini { width:21.7mm; height:10.85mm; image-rendering:pixelated; border-radius:1px; box-shadow:0 0 0 3px #000; }
+  kbd { background:#2a2a2d; border-radius:4px; padding:0 5px; }
+  .help { color:var(--dim); margin-top:18px; columns:2 260px; }
+  h2 { font-size:12px; letter-spacing:.12em; font-weight:500; margin:26px 0 4px; }
+  .scrub { display:flex; align-items:center; gap:8px; flex:1; min-width:200px; color:var(--dim); }
+  .scrub input { flex:1; accent-color:var(--acc); }
+  .help div { break-inside:avoid; }
+  #cmp { display:none; }
+  .cmp #cmp { display:block; }
+  .cmp .live { display:none; }
+  .shot { margin:0 0 14px; }
+  .shot .cv { display:flex; gap:8px; flex-wrap:wrap; }
+  .shot canvas { width:min(100%, 320px); aspect-ratio:2/1; image-rendering:pixelated; background:#000; }
+  .shot .bad { color:var(--acc); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>OPEN MPK4 · SCREEN LAB</h1>
+  <p class="sub">160 × 80 RGB565 framebuffer, drawn pixel by pixel like the firmware will. Mockup data, real motion.
+    <a href="?compare" style="color:var(--dim)">Compare with the firmware frames</a></p>
+
+  <div class="live">
+  <div class="device">
+    <div class="row">
+      <div class="wheel"><input id="mod" type="range" min="0" max="1000" value="0" aria-label="Mod wheel"><span>MOD</span></div>
+      <div class="screen"><canvas id="scr" width="160" height="80"></canvas></div>
+    </div>
+    <div class="pads" id="pads"></div>
+    <div class="ctrl" id="tabs"></div>
+    <div class="ctrl">
+      <button id="trkDn">−</button><button id="trkUp">+</button>
+      <button id="shiftBtn">SHIFT</button><button id="menuBtn">MENU</button>
+      <button id="play" class="on">PLAY</button><button id="rec" class="rec">REC</button>
+      <button id="theme">THEME</button>
+    </div>
+    <div class="meta"><span id="themeName"></span><span id="fps"></span></div>
+  </div>
+
+  <h2>BOOT</h2>
+  <p class="sub">Power-up, 1.2 s: the logo's dots drift in like static and assemble, a playhead sweeps it with the pads
+    lighting in the same wave, then it dissolves dot by dot into HOME. Any key, pad or button press skips it and is
+    consumed (it plays no note). Firmware: <code>firmware/src/ui/ui_boot.c</code>.</p>
+  <div class="ctrl" id="bootThemes"><button id="bootReplay">REPLAY</button></div>
+  <div class="ctrl"><label class="scrub">hold at <input id="bootScrub" type="range" min="0" max="1199" value="0" aria-label="Boot time">
+    <span id="bootT">live</span></label></div>
+
+  <div class="phys"><canvas id="mini" width="160" height="80"></canvas><span>← real size (0.96″, about 22 × 11 mm) on a typical display</span></div>
+
+  <div class="help">
+    <div><kbd>1</kbd>–<kbd>7</kbd> screens</div>
+    <div><kbd>[</kbd> <kbd>]</kbd> − / + (track; in the menu: tabs)</div>
+    <div>scroll on the screen = turn a knob (menu: the encoder)</div>
+    <div>hold <kbd>Shift</kbd> (or the SHIFT button) and move MOD: pick the effect; let go of SHIFT: it plays at once</div>
+    <div><kbd>Esc</kbd> menu (TRACKS tab) · <kbd>↑</kbd> <kbd>↓</kbd> encoder · <kbd>Enter</kbd> push</div>
+    <div><kbd>←</kbd> <kbd>→</kbd> select step (STEP)</div>
+    <div><kbd>T</kbd> next theme · <kbd>Space</kbd> play · <kbd>R</kbd> rec</div>
+    <div>MOD slider: plays the effect picked (just picked, it eases in to the slider in 120 ms)</div>
+  </div>
+  </div>
+
+  <div id="cmp"><p class="sub" id="cmpSum">Loading firmware frames (firmware/test/ui/out/frames.js, made by <kbd>make ui-host</kbd>)…</p><div id="cmpList"></div></div>
+</div>
+
+<script>
+'use strict';
+// ================================================================ UI RENDERER (begin)
+// The reference the firmware follows: firmware/src/gfx.c and firmware/src/ui/*.c mirror this section line for line.
+// Integer maths only (sine table, Q15/Q16 fixed point), so the C build and this page give the same pixels;
+// firmware/test/ui/compare.mjs checks that. Screens draw only from the view model M (firmware/src/ui/ui_model.h)
+// and the frame time `now` (integer ms).
+const W = 160, H = 80;
+const fb = new Uint16Array(W * H);
+const glow = new Uint8Array(W * H);                   // afterglow frames left per pixel (the firmware packs 2 bits)
+
+const c565 = hex => { const n = parseInt(hex.slice(1), 16); return (((n >> 19) & 31) << 11) | (((n >> 10) & 63) << 5) | ((n >> 3) & 31); };
+
+let CL = { x0: 0, y0: 0, x1: W, y1: H };
+// ordered-dither mask: while lv > 0 a pixel is drawn only where the 4×4 Bayer threshold of its cell is >= lv
+// (cells `cell` px square, corners on x = ox, y = oy mod cell: whole dot-matrix dots come and go together)
+const BAYER4 = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+let MK = { lv: 0, cell: 1, ox: 0, oy: 0 };
+function mask(lv, cell, ox, oy) { MK = { lv, cell, ox: ox % cell, oy: oy % cell }; }
+function px(x, y, c) {
+  if (x < CL.x0 || y < CL.y0 || x >= CL.x1 || y >= CL.y1) return;
+  if (MK.lv && BAYER4[(Math.floor((y + MK.cell - MK.oy) / MK.cell) & 3) * 4 + (Math.floor((x + MK.cell - MK.ox) / MK.cell) & 3)] < MK.lv) return;
+  fb[y * W + x] = c;
+}
+function rect(x, y, w, h, c) { for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) px(x + i, y + j, c); }
+function frame(x, y, w, h, c) { rect(x, y, w, 1, c); rect(x, y + h - 1, w, 1, c); rect(x, y, 1, h, c); rect(x + w - 1, y, 1, h, c); }
+function dither(x, y, w, h, c) { for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) if (((x + i) + (y + j)) & 1) px(x + i, y + j, c); }
+function line(x0, y0, x1, y1, c, dotted) {
+  const dx = Math.abs(x1 - x0), dy = -Math.abs(y1 - y0), sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1;
+  let e = dx + dy, n = 0;
+  for (;;) { if (!dotted || !(n++ & 1)) px(x0, y0, c); if (x0 === x1 && y0 === y1) break; const e2 = 2 * e; if (e2 >= dy) { e += dy; x0 += sx; } if (e2 <= dx) { e += dx; y0 += sy; } }
+}
+function disc(cx, cy, r0, r1, c, dith) { for (let y = -r1; y <= r1; y++) for (let x = -r1; x <= r1; x++) { const d = x * x + y * y; if (d >= r0 * r0 && d <= r1 * r1 && (!dith || ((cx + x + cy + y) & 1))) px(cx + x, cy + y, c); } }
+
+// sine: phase 0..65535 = one turn, result Q15 (32768 = 1); 256-entry table + linear interpolation
+const SINT = Array.from({ length: 257 }, (_, i) => Math.round(Math.sin(i * Math.PI / 128) * 32768));
+function isin(p) { p &= 0xFFFF; const i = p >> 8, f = p & 255; return SINT[i] + (((SINT[i + 1] - SINT[i]) * f) >> 8); }
+const icos = p => isin(p + 16384);
+// n dots on a circle of radius r from phase a0 over `span` (65536 = closed ring); fn(k, x, y)
+function ring(cx, cy, r, n, a0, span, fn) {
+  const div = span >= 65536 ? n : n - 1;
+  for (let k = 0; k < n; k++) { const a = a0 + (div ? Math.floor(span * k / div) : 0); fn(k, cx + ((r * icos(a) + 16384) >> 15), cy + ((r * isin(a) + 16384) >> 15)); }
+}
+
+// ---------------------------------------------------------------- 3×5 dot-matrix font (1 = lit), 4 px advance
+const F = {
+  A:'010101111101101',B:'110101110101110',C:'011100100100011',D:'110101101101110',E:'111100110100111',F:'111100110100100',
+  G:'011100101101011',H:'101101111101101',I:'111010010010111',J:'001001001101010',K:'101101110101101',L:'100100100100111',
+  M:'101111111101101',N:'110101101101101',O:'010101101101010',P:'110101110100100',Q:'010101101111011',R:'110101110101101',
+  S:'011100010001110',T:'111010010010010',U:'101101101101011',V:'101101101010010',W:'101101111111101',X:'101101010101101',
+  Y:'101101010010010',Z:'111001010100111',m:'000110111101101',
+  '0':'111101101101111','1':'010110010010111','2':'110001010100111','3':'110001010001110','4':'101101111001001',
+  '5':'111100110001110','6':'011100111101111','7':'111001010100100','8':'111101111101111','9':'111101111001110',
+  '#':'101111101111101','/':'001001010100100','-':'000000111000000','+':'000010111010000','.':'000000000000010',
+  ':':'000010000010000','>':'100010001010100','<':'001010100010001','%':'101001010100101',' ':'000000000000000'
+};
+const textW = (s, sc = 1) => s.length * 4 * sc - sc;
+const dotSize = sc => sc >= 3 ? sc - 1 : sc;          // a font cell's size: separated dots from 3x
+function text(s, x, y, c, sc = 1) {
+  const d = dotSize(sc);                               // large text is drawn as separated dots
+  for (const ch of String(s)) {
+    const g = F[ch] || F[ch.toUpperCase()];
+    if (g) for (let r = 0; r < 5; r++) for (let q = 0; q < 3; q++) {
+      if (g[r * 3 + q] === '1') rect(x + q * sc, y + r * sc, d, d, c);
+      else if (T.ghost && sc > 1) rect(x + q * sc, y + r * sc, d, d, T.line);   // unlit LCD segments
+    }
+    x += 4 * sc;
+  }
+  return x;
+}
+
+// ---------------------------------------------------------------- themes (roles only; docs/ui/design-research.md)
+const THEMES = [
+  { name: 'EMBER',          bg:'#101010', surf:'#181818', line:'#292829', dim:'#6B696B', ink:'#E7E3DE', accent:'#FF3C10', warn:'#FFB24A' },
+  { name: 'OP NEON',        bg:'#000000', surf:'#0C1018', line:'#182031', dim:'#4A5163', ink:'#EFEFF7', accent:'#DE516B', warn:'#8C65CE',
+    k: ['#638EFF', '#39DBA5', '#EFEFF7', '#DE516B'] },
+  { name: 'LCD OLIVE',      bg:'#C6CB8C', surf:'#B9BE80', line:'#ADB273', dim:'#7B865A', ink:'#292C21', accent:'#424929', warn:'#7B2C18', ghost: true },
+  { name: 'AMBER PHOSPHOR', bg:'#100800', surf:'#1C1004', line:'#311C08', dim:'#7B4900', ink:'#FFAE00', accent:'#FFD77B', warn:'#FF5921', glow: true },
+  { name: 'PAPER',          bg:'#E7E7DE', surf:'#DCDBD1', line:'#CECBBD', dim:'#8C8A84', ink:'#181818', accent:'#181818', warn:'#B52831', fps: 12 },
+  { name: 'DMG',            bg:'#9CBA10', surf:'#94B210', line:'#8CAA10', dim:'#316131', ink:'#103810', accent:'#103810', warn:'#103810', ghost: true },
+  { name: 'PHOSPHOR GREEN', bg:'#001408', surf:'#00200C', line:'#083018', dim:'#107931', ink:'#31FF63', accent:'#C6FFD6', warn:'#FFD342', glow: true },
+];
+let T;
+function themeOf(i) {
+  const d = THEMES[i], t = { ghost: !!d.ghost, glow: !!d.glow, fps: d.fps || 0 };
+  for (const k of ['bg', 'surf', 'line', 'dim', 'ink', 'accent', 'warn']) t[k] = c565(d[k]);
+  t.k = (d.k || [d.ink, d.ink, d.ink, d.ink]).map(c565);
+  return t;
+}
+
+// ---------------------------------------------------------------- UI state (the statics of ui.c)
+const SCREENS = ['HOME', 'TRACKS', 'CHORD', 'WHEEL', 'STEP', 'ARP', 'MENU'], SCR_WHEEL = 3;
+const OUT_SHORT = ['USB', 'DIN', 'BOTH'], OUT_LONG = ['USB', 'DIN', 'USB+DIN'];
+const POP_NONE = 0, POP_TRACK = 1, POP_KNOB = 2, POP_MSG = 3, POP_FX = 4;
+const MENU_ROWS = 5, MENU_TABS = 3;
+// knob ring chase: share of the remaining distance covered in dt ms, Q16 (x += (t - x) * 0.35 per 60 Hz frame)
+const CHASE = Array.from({ length: 51 }, (_, ms) => Math.round(65536 * (1 - Math.pow(.65, ms * 60 / 1000))));
+let U;
+function uiInit() { U = { theme: -1, last: -1, drawn: -1, ov: null, seen: 0, disp: -1, serial: -1, flash: 0 }; }
+
+const pad2 = n => String(n).padStart(2, '0');
+const signed = n => (n >= 0 ? '+' : '') + n;
+const NOTES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+const noteName = m => NOTES[m % 12] + (Math.floor(m / 12) - 2);          // MIDI 60 = C3
+const lenName = n => n % 16 ? n + 'S' : n / 16 + 'B';                     // steps, or whole bars
+const tk = i => T.k[i & 3];
+
+// ---------------------------------------------------------------- shared chrome
+function status(M, now) {
+  rect(0, 0, W, 7, T.bg);
+  text(pad2(M.screen + 1), 2, 1, T.dim);
+  text(M.screen === SCR_WHEEL ? M.wheel.name : SCREENS[M.screen], 12, 1, T.ink);   // the wheel view: its effect
+  text(`T${M.track + 1} ${M.tracks[M.track].name}`, 46, 1, tk(1));
+  let x = W - 2 - textW('BPM');
+  text('BPM', x, 1, T.dim);
+  const b = String(Math.floor((M.bpm10 * M.speed + 327680) / 655360));    // tempo as played, rounded
+  x -= 2 + textW(b); text(b, x, 1, T.ink);
+  const beat = (M.pos >>> 16) & 3, early = (M.pos & 0xFFFF) < 16384;
+  x -= 18;
+  for (let i = 0; i < 4; i++) rect(x + i * 4, 2, 3, 3, i === beat && M.playing && early ? (i === 0 ? T.accent : T.ink) : T.line);
+  const writing = M.recording || M.overdub;
+  if (writing ? Math.floor(now / 400) % 2 === 0 : M.armed) rect(x - 6, 2, 3, 3, T.accent);
+  // the clock: INT, EXT (following), WAIT (FOLLOW set, no clock coming); '>' while clock goes out
+  const CLK = ['INT', 'EXT', 'WAIT'], c = M.clock < 3 ? M.clock : 0;
+  let cx = x - 8;
+  if (M.clock_out) { cx -= textW('>'); text('>', cx, 1, T.accent); cx -= 1; }
+  cx -= textW(CLK[c]);
+  text(CLK[c], cx, 1, c === 2 ? T.warn : c === 1 ? T.ink : T.dim);
+  rect(0, 7, W, 1, T.line);
+}
+function footer(cols) {
+  rect(0, 71, W, 1, T.line);
+  cols.forEach(([l, v], i) => { const x = i * 40 + 2; text(l, x, 74, T.dim); text(v, x + textW(l) + 3, 74, tk(i)); });
+}
+
+// ---------------------------------------------------------------- screens
+function home(M) {
+  const nx = 4 + textW(M.key, 6) + 3;                   // names start after the hero key
+  text(M.key, 4, 12, T.ink, 6);
+  text(M.scale, nx, 12, T.ink, nx + textW(M.scale, 2) <= 113 ? 2 : 1);     // 113: clear of the bar ring
+  text(M.style, nx, 26, T.ink);
+  const t = M.tracks[M.track];
+  rect(nx, 34, 11, 7, tk(1)); text(`T${M.track + 1}`, nx + 1, 35, T.bg);
+  text(`${t.name}  CH ${pad2(t.ch)}`, nx + 15, 35, T.ink);
+  const step = (M.pos >>> 14) & 15, loop = M.loop_len || 1, lp = loop * 16384;
+  const bar = `${Math.floor((M.pos % lp) / 262144) + 1}/${Math.ceil(loop / 16)}`;
+  ring(134, 29, 18, 16, 49152, 65536, (k, x, y) => rect(x - 1, y - 1, 2, 2, k === step ? T.accent : k < step ? T.ink : T.line));
+  text(bar, 134 - (textW(bar) >> 1), 25, T.ink);
+  text('BAR', 134 - (textW('BAR') >> 1), 31, T.dim);
+  text(M.now, 4, 43, T.accent);                         // what is played now, under the key
+  const cur = M.chord.pad, pulse = M.playing && (M.pos & 0xFFFF) < 8192;
+  M.pads.forEach((r, i) => {
+    const x = i * 20 + 1;
+    if (i === cur) { rect(x, 50, 18, 18, T.surf); dither(x, 50, 18, 18, T.line); frame(x, 50, 18, 18, pulse ? T.accent : T.ink); }
+    else frame(x, 50, 18, 18, T.line);
+    text(r, x + 9 - (textW(r) >> 1), 57, i === cur ? T.accent : T.dim);
+  });
+  footer([['KEY', M.key], ['SCL', M.scale_short], ['PAD', M.voicing], ['OCT', signed(M.octave)]]);
+}
+
+function lane(t, y, act, playing, step) {
+  const any = (t.on | t.tie) >>> 0, col = step % 32;
+  let hs = 32, he = -1;                                 // the note under the playhead
+  if (playing && (any >>> col) & 1) {
+    hs = col; while (hs > 0 && (t.tie >>> hs) & 1) hs--;
+    he = col; while (he < 31 && (t.tie >>> (he + 1)) & 1) he++;
+  }
+  for (let s = 0; s < 32; s++) {
+    if (!((any >>> s) & 1)) continue;
+    const w = s < 31 && (t.tie >>> (s + 1)) & 1 ? 4 : 3;
+    rect(20 + s * 4, y + 2, w, 3, t.mute ? T.line : s >= hs && s <= he ? T.accent : act ? T.ink : T.dim);
+  }
+}
+function tracks(M) {
+  M.tracks.forEach((t, i) => {
+    const y = 8 + i * 8, act = i === M.track;
+    if (act) { rect(0, y, 16, 7, tk(1)); text(`T${i + 1}`, 2, y + 1, T.bg); }
+    else text(`T${i + 1}`, 2, y + 1, t.mute ? T.line : T.dim);
+    if (t.solo) text('S', 12, y + 1, T.accent); else if (t.mute) text('M', 12, y + 1, T.warn);
+    lane(t, y, act, M.playing, t.head >>> 8);
+    text(pad2(t.ch), 151, y + 1, act ? T.ink : T.line);
+  });
+  const a = M.tracks[M.track];
+  rect(20 + (a.head >>> 6) % 128, 8, 1, 63, T.accent);   // the active track's own playhead
+  footer([['TRK', String(M.track + 1)], ['CH', pad2(a.ch)], ['OUT', OUT_SHORT[a.out]], ['LEN', lenName(a.len || 1)]]);
+}
+
+function chord(M, now) {
+  const c = M.chord, press = now - U.flash < 90 ? 1 : 0, nx = Math.min(156 - textW(c.next, 2), 156 - textW('NEXT'));
+  let sc = 4; while (sc > 2 && 4 + textW(c.name, sc) > nx - 4) sc--;
+  text(c.name, 4, 12, T.ink, sc);
+  text(c.roman.padEnd(4) + c.quality, 4, 34, T.dim);
+  text('NEXT', 156 - textW('NEXT'), 12, T.dim);
+  text(c.next, 156 - textW(c.next, 2), 19, T.dim, 2);
+  const tones = c.tones.slice(0, c.n_tones), lo = tones.length ? Math.min(...tones) : 60, base = lo - lo % 12;
+  const x0 = 3, y0 = 42, white = [0, 2, 4, 5, 7, 9, 11], rootOn = M.playing && (M.pos & 0xFFFF) * 5 < 65536;
+  for (let w = 0; w < 14; w++) {
+    const midi = base + Math.floor(w / 7) * 12 + white[w % 7], lit = tones.includes(midi), x = x0 + w * 11;
+    const dy = lit ? press : 0;
+    rect(x, y0 + dy, 10, 27 - dy, lit ? T.accent : T.surf);
+    if (!lit) dither(x, y0, 10, 27, T.line);
+    if (lit && midi === tones[0] && rootOn) frame(x, y0 + dy, 10, 27 - dy, T.ink);
+  }
+  [0, 1, 3, 4, 5].forEach(wi => { for (let o = 0; o < 2; o++) {
+    const midi = base + o * 12 + white[wi] + 1, lit = tones.includes(midi), x = x0 + (o * 7 + wi + 1) * 11 - 4;
+    rect(x, y0, 7, 16, lit ? T.accent : T.bg); frame(x, y0, 7, 16, lit ? T.accent : T.line);
+  } });
+  footer([['PAD', M.voicing], ['INV', String(M.inversion)], ['STY', M.style_short], ['OCT', signed(M.octave)]]);
+}
+
+// ---------------------------------------------------------------- WHEEL: one view per mod-wheel effect (core/wheelfx.h order)
+// The catalogue in wheel order, bottom zone to top: GLIDE, BLOOM, RISE, SHIMMER, SWELL, SPREAD, STRUM, DENSITY, STUTTER
+const WFX_RISE_STEPS = 8, WFX_SPREAD_STEPS = 3, WFX_BLOOM_STEPS = 4;
+const WHITE = [0, 2, 4, 5, 7, 9, 11], WHITE_OF = [0, 0, 1, 1, 2, 3, 3, 4, 4, 5, 5, 6], BLACK = [0, 1, 3, 4, 5];
+const tenths = t => `${t < 0 ? '-' : ''}${Math.floor(Math.abs(t) / 10)}.${Math.abs(t) % 10}`;
+function noChord(M) { const s = 'PLAY A CHORD'; text(s, 80 - (textW(s) >> 1), 36, T.dim); }
+function plus(x, y, c) { rect(x - 1, y, 3, 1, c); rect(x, y - 1, 1, 3, c); }
+
+// tape-style waveform along the bottom: its spacing stretches as the loop slows
+function waveform(M, speed) {
+  const d = Math.floor(4294967296 / (3 * Math.max(9830, speed)));
+  for (let x = 1; x < W; x += 2) {
+    const tt = (Math.imul(M.pos, 8) + (x - 80) * d) | 0;                  // 8 units per beat, Q16
+    const m = Math.abs(isin(Math.imul(tt, 9387) >>> 16) * isin((Math.imul(tt, 2399) >>> 16) + 10430)) >> 15;
+    const a = ((m * 4 + 16384) >> 15) + (((tt >>> 16) & 3) === 0 ? 1 : 0);
+    for (let y = -a; y <= a; y += 2) px(x, 64 + y, x < 80 ? T.dim : T.ink);
+  }
+}
+
+// GLIDE: the pitch as a smooth curve easing down from the reference to where the wheel holds it, the slow wow
+// rippling along it; the loop's waveform stretching as it slows
+function wglide(M) {
+  const w = M.wheel, y0 = 18, full = Math.max(1, Math.min(8192, Math.trunc(w.depth * 8192 / w.range)));
+  const drop = Math.trunc(-w.bend * 32 / full), rip = Math.trunc(w.wow * 32 / full);   // the curve spans the depth set
+  line(4, y0, 156, y0, T.line, true);
+  const ph = (M.pos >>> 1) & 0xFFFF;                   // the wow travels along the curve, one turn per 2 beats
+  let x0 = 4, yp = y0;
+  for (let x = 4; x <= 148; x += 2) {
+    const e = (32768 - icos(Math.trunc((x - 4) * 32768 / 144))) >> 1;     // half-cosine ease, Q15
+    const y = y0 + ((drop * e) >> 15) + ((((rip * e) >> 15) * isin(ph + x * 1365)) >> 15);
+    if (x > 4) { line(x0, yp, x, y, T.ink); line(x0, yp + 1, x, y + 1, T.ink); }
+    x0 = x; yp = y;
+  }
+  rect(x0, yp - 1, 4, 4, T.accent);
+  waveform(M, w.speed);
+  rect(80, 59, 1, 11, T.accent);
+  const h = Math.floor((w.speed * 100 + 32768) / 65536);
+  footer([['SPD', `${Math.floor(h / 100)}.${pad2(h % 100)}X`], ['PIT', tenths(Math.trunc(w.bend * w.range * 10 / 8192))],
+          ['DEP', w.depth + 'ST'], ['RNG', w.range + 'ST']]);
+}
+
+// BLOOM: a flower opening with the wheel: a ring of petals per layer (octave, fifth, ninth), turning slowly; at the
+// top sparkles twinkle round it on the sixteenths
+const BLOOM_NAMES = ['OFF', 'OCT', '5TH', '9TH', 'SPRK'];
+function wbloom(M) {
+  const w = M.wheel, cx = 80, cy = 34, rot = (M.pos >>> 4) & 0xFFFF;
+  rect(cx, cy + 4, 1, 63 - cy, T.dim);
+  line(cx, 62, cx - 6, 57, T.dim); line(cx, 60, cx + 6, 55, T.dim);
+  for (let k = 1; k <= 3; k++) {
+    const on = k <= w.bloom, c = k === w.bloom ? T.accent : T.ink, r = 2 + k * 5, n = 4 * k;
+    ring(cx, cy, r, n, k & 1 ? rot : 65536 - rot, 65536, (i, x, y) => { if (on) disc(x, y, 0, k === 1 ? 2 : 1, c); else px(x, y, T.line); });
+  }
+  disc(cx, cy, 0, w.bloom ? 2 : 1, w.bloom ? T.ink : T.dim);
+  if (w.bloom > 3) ring(cx, cy, 23, 10, rot * 3, 65536, (k, x, y) => {
+    const tw = ((M.pos >>> 14) + k * 3) & 3;            // each twinkles on its own sixteenth
+    if (tw === 0) plus(x, y, T.accent); else if (tw === 2) px(x, y, T.dim);
+  });
+  footer([['LYR', BLOOM_NAMES[w.bloom]], ['LVL', `${w.bloom}/${WFX_BLOOM_STEPS}`], ['WHL', String(w.value)], ['', '']]);
+}
+
+// RISE: a ladder of the inversions climbed, the chord's voices lifted off where they were played
+function wrise(M) {
+  const w = M.wheel, n = w.n;
+  rect(5, 12, 1, 56, T.dim); rect(17, 12, 1, 56, T.dim);
+  for (let r = 0; r <= WFX_RISE_STEPS; r++) {
+    const y = 66 - r * 6;
+    rect(6, y, 11, r === w.rise ? 2 : 1, r === w.rise ? T.accent : r < w.rise ? T.ink : T.line);
+  }
+  if (!n) { noChord(M); footer([['INV', String(w.rise)], ['TOP', '--'], ['NTS', '0'], ['WHL', String(w.value)]]); return; }
+  const lo = w.base[0], cw = Math.min(24, Math.floor(128 / n));
+  let top = 0; for (let i = 1; i < n; i++) if (w.notes[i] > w.notes[top]) top = i;
+  for (let i = 0; i < n; i++) {
+    const x = 26 + i * cw, yb = 66 - Math.min(54, w.base[i] - lo), y = 66 - Math.min(54, w.notes[i] - lo);
+    rect(x, yb, cw - 4, 1, T.line);
+    for (let yy = y + 4; yy < yb; yy += 2) px(x + ((cw - 4) >> 1), yy, T.dim);
+    rect(x, y, cw - 4, 3, i === top ? T.accent : T.ink);
+  }
+  const s = noteName(w.notes[top]), tx = 26 + top * cw;
+  text(s, tx, Math.max(9, 66 - Math.min(54, w.notes[top] - lo) - 7), T.accent);
+  footer([['INV', String(w.rise)], ['TOP', s], ['NTS', String(n)], ['WHL', String(w.value)]]);
+}
+
+// SHIMMER: sparkles rising off the note played, more of them and higher as the wheel rises, fading as they climb
+const SHIMMER_HI = ['--', '+OCT', '+5TH', '+2OC'];
+function wshimmer(M) {
+  const w = M.wheel, n = w.shimmer, hi = n === 0 ? 0 : n <= 2 ? 1 : n <= 4 ? 2 : 3, rise = 16 * hi;
+  rect(68, 63, 25, 3, T.ink);
+  for (let k = 0; k < n; k++) {
+    const p = ((M.pos >>> 1) + Math.floor(k * 65536 / n)) & 0xFFFF;   // one climb per 2 beats, the sparkles spread over it
+    const y = 60 - ((p * rise) >>> 16), x = 80 + ((isin(p * 2 + k * 9000) * (6 + k * 3)) >> 15);
+    const c = p < 21845 ? T.accent : p < 43690 ? T.ink : T.dim;
+    if (p < 32768) plus(x, y, c); else px(x, y, c);
+  }
+  footer([['RPT', String(n)], ['HI', SHIMMER_HI[hi]], ['WHL', String(w.value)], ['', '']]);
+}
+
+// SWELL: the swell over a bar (each new note starts it), the area under it filled, the expression now as a level
+function wswell(M) {
+  const w = M.wheel, L = Math.floor(w.swell * 142 / 384), ye = 66 - Math.floor(w.expr * 44 / 127);
+  let yp = 0;
+  for (let x = 8; x < 150; x++) {
+    const k = L && x - 8 < L ? Math.floor((x - 8) * 32768 / L) : 32768, y = 66 - ((((k * k) >> 15) * 44) >> 15);
+    dither(x, y + 1, 1, 66 - y, T.line);
+    if (x > 8) line(x - 1, yp, x, y, T.ink);
+    yp = y;
+  }
+  line(8, ye, 149, ye, T.dim, true);
+  rect(152, ye, 4, 67 - ye, T.accent);
+  footer([['TIM', tenths(Math.trunc(w.swell * 10 / 96)) + 'B'], ['EXP', String(w.expr)], ['VEL', w.vel + '%'], ['WHL', String(w.value)]]);
+}
+
+// SPREAD: five octaves of keys from the chord's lowest C, the voices lit, a bracket over the span they open to
+function wspread(M) {
+  const w = M.wheel, n = w.n, x0 = 10, y0 = 42;
+  if (!n) { noChord(M); footer([['SPR', String(w.spread)], ['SPN', '--'], ['LO', '--'], ['HI', '--']]); return; }
+  const base = w.base[0] - w.base[0] % 12, notes = w.notes.slice(0, n), lit = m => notes.includes(m);
+  for (let k = 0; k < 35; k++) {
+    const m = base + Math.floor(k / 7) * 12 + WHITE[k % 7], x = x0 + k * 4;
+    rect(x, y0, 3, 25, lit(m) ? T.accent : T.surf);
+    if (!lit(m)) dither(x, y0, 3, 25, T.line);
+  }
+  for (let o = 0; o < 5; o++) for (const wi of BLACK) {
+    const m = base + o * 12 + WHITE[wi] + 1;
+    rect(x0 + (o * 7 + wi + 1) * 4 - 1, y0, 2, 14, lit(m) ? T.accent : T.line);
+  }
+  const xOf = m => {
+    const d = Math.min(59, m - base), o = Math.floor(d / 12), pc = d % 12, wi = o * 7 + WHITE_OF[pc];
+    return WHITE[WHITE_OF[pc]] === pc ? x0 + wi * 4 + 1 : x0 + (wi + 1) * 4;
+  };
+  let mn = 127, mx = 0; for (const m of notes) { mn = Math.min(mn, m); mx = Math.max(mx, m); }
+  const xl = xOf(mn), xh = xOf(mx);
+  rect(xl, 36, xh - xl + 1, 1, T.ink); rect(xl, 36, 1, 4, T.ink); rect(xh, 36, 1, 4, T.ink);
+  const sp = String(mx - mn), sx = 80 - ((textW(sp, 3) + 2 + textW('ST')) >> 1);
+  text('ST', text(sp, sx, 19, T.ink, 3) + 2, 29, T.dim);
+  footer([['SPR', String(w.spread)], ['SPN', sp], ['LO', noteName(mn)], ['HI', noteName(mx)]]);
+}
+
+// STRUM: six strings struck one after another every beat, the roll time apart; the top of the travel alternates
+// up and down strokes
+function wstrum(M) {
+  const w = M.wheel, beat = M.pos >>> 16, ph = M.pos & 0xFFFF, down = w.alt && (beat & 1) === 1;
+  const roll = Math.floor(w.roll * M.bpm10 * 65536 / 600000);          // ms per string -> beats, Q16
+  let cur = -1;
+  for (let i = 0; i < 6; i++) {
+    const y = 18 + i * 9, j = down ? i : 5 - i, age = ph - j * roll;
+    if (age < 0) { rect(24, y, 127, 1, T.line); continue; }
+    if (age < 8192) cur = i;
+    const amp = Math.max(0, 2 - (age >> 13));
+    for (let x = 24; x < 151; x++) px(x, y + ((isin(x * 3000 + ph * 6) * amp) >> 15), T.ink);
+  }
+  if (cur >= 0) rect(30, 18 + cur * 9 - 2, 3, 5, T.accent);
+  rect(12, 18, 1, 46, T.dim);                         // the stroke's direction
+  if (down) { rect(10, 61, 5, 1, T.ink); rect(11, 62, 3, 1, T.ink); px(12, 63, T.ink); }
+  else { rect(10, 18, 5, 1, T.ink); rect(11, 17, 3, 1, T.ink); px(12, 16, T.ink); }
+  footer([['RLL', w.roll + 'MS'], ['DIR', w.alt ? 'ALT' : 'UP'], ['WHL', String(w.value)], ['', '']]);
+}
+
+// DENSITY: 16 steps, each split into the hits it plays now (division doublings x ratchet repeats)
+function wdensity(M) {
+  const w = M.wheel, hits = Math.min(8, (1 << w.rate) * (1 + w.ratchet)), step = (M.pos >>> 14) & 15, bw = Math.floor(8 / hits);
+  text('X' + hits, 4, 19, T.ink, 3);
+  for (let i = 0; i < 16; i++) for (let k = 0; k < hits; k++) {
+    const h = 30 - Math.floor(k * 24 / hits);
+    rect(2 + i * 10 + k * bw, 66 - h, bw > 1 ? bw - 1 : 1, h, i === step && M.playing ? T.accent : i % 4 === 0 ? T.ink : T.dim);
+  }
+  footer([['DIV', 'X' + (1 << w.rate)], ['RAT', 'X' + (1 + w.ratchet)], ['HIT', String(hits)], ['WHL', String(w.value)]]);
+}
+
+// STUTTER: the bar as a ring of 32 dots, the slice repeating now lit, its grid as ticks inside
+function wstutter(M) {
+  const w = M.wheel, cx = 80, cy = 39, u = Math.floor((M.pos % 262144) * 96 / 65536), sl = w.slice, s0 = sl ? u - u % sl : 0;
+  ring(cx, cy, 24, 32, 49152, 65536, (k, x, y) => {
+    const ku = k * 12, cur = Math.floor(u / 12) === k;
+    rect(x - 1, y - 1, cur ? 3 : 2, cur ? 3 : 2, cur ? T.ink : sl && ku >= s0 && ku < s0 + sl ? T.accent : T.line);
+  });
+  if (sl) for (let b = 0; b < 384; b += sl) {
+    const a = 49152 + Math.floor(b * 65536 / 384);
+    for (let r = 18; r <= 20; r++) px(cx + ((r * icos(a) + 16384) >> 15), cy + ((r * isin(a) + 16384) >> 15), T.dim);
+  }
+  const name = sl ? '1/' + Math.floor(384 / sl) : 'OFF';
+  text(name, cx - (textW(name, 2) >> 1), cy - 4, sl ? T.ink : T.dim, 2);
+  footer([['SLC', name], ['WHL', String(w.value)], ['', ''], ['', '']]);
+}
+
+// icons (15 x 15 at x, y): the effect at a glance, for the picker's confirmation
+const ICONS = [
+  (x, y) => { rect(x, y + 3, 5, 1, T.ink); line(x + 5, y + 3, x + 9, y + 9, T.ink); line(x + 9, y + 9, x + 13, y + 11, T.ink); rect(x + 13, y + 10, 2, 2, T.accent); },
+  (x, y) => { rect(x + 7, y + 7, 1, 8, T.ink); ring(x + 7, y + 5, 4, 5, 49152, 65536, (k, px_, py) => rect(px_, py, 2, 2, T.ink)); rect(x + 7, y + 5, 2, 2, T.accent); },
+  (x, y) => { for (let k = 0; k < 4; k++) rect(x + k * 4, y + 12 - k * 4, 3, 2, k === 3 ? T.accent : T.ink); },
+  (x, y) => { plus(x + 3, y + 12, T.ink); plus(x + 8, y + 7, T.ink); plus(x + 12, y + 2, T.accent); },
+  (x, y) => { line(x, y + 7, x + 14, y + 1, T.ink); line(x, y + 7, x + 14, y + 13, T.ink); rect(x + 13, y + 5, 2, 5, T.accent); },
+  (x, y) => { for (const tx of [1, 7, 13]) { line(x + 7, y + 14, x + tx, y + 2, T.ink); rect(x + tx - 1, y + 1, 2, 2, T.accent); } },
+  (x, y) => { for (let k = 0; k < 4; k++) rect(x, y + 1 + k * 4, 15, 1, T.ink); line(x + 4, y + 14, x + 10, y, T.accent); },
+  (x, y) => { for (let k = 0; k < 4; k++) for (let j = 0; j <= k; j++) rect(x + k * 4, y + 13 - j * 3, 3, 2, k === 3 ? T.accent : T.ink); },
+  (x, y) => { ring(x + 7, y + 7, 6, 16, 0, 65536, (k, dx, dy) => px(dx, dy, k < 4 ? T.accent : T.ink)); rect(x + 6, y + 6, 3, 3, T.ink); },
+];
+const VIEWS = [wglide, wbloom, wrise, wshimmer, wswell, wspread, wstrum, wdensity, wstutter];
+// the view of the effect playing (or previewed)
+function wheel(M) {
+  const w = M.wheel;
+  if (w.fx < VIEWS.length) VIEWS[w.fx](M);
+}
+
+// PICKER (SHIFT held, the wheel moved): the catalogue as a column in wheel order (top of the travel at the top), the
+// zone under the wheel inverted, the effect playing marked; the one under the wheel previewed at half size
+function picker(M) {
+  const p = M.pick, n = p.names.length;
+  wheel(M);                                            // the previewed view, full size, to scale down
+  const small = new Uint16Array(80 * 32);
+  for (let y = 0; y < 32; y++) for (let x = 0; x < 80; x++) {
+    let c = T.bg;
+    for (let k = 0; k < 4 && c === T.bg; k++) c = fb[(8 + 2 * y + (k >> 1)) * W + 2 * x + (k & 1)];
+    small[y * 80 + x] = c;
+  }
+  rect(0, 8, W, H - 8, T.bg);
+  for (let r = 0; r < n; r++) {
+    const f = n - 1 - r, y = 9 + r * 7, sel = f === p.sel;
+    if (sel) rect(3, y, 67, 7, T.ink);
+    text(String(f + 1), 5, y + 1, sel ? T.bg : T.dim);
+    text(p.names[f], 13, y + 1, sel ? T.bg : f === p.cur ? T.ink : T.dim);
+    if (f === p.cur) for (let c = 0; c < 3; c++) rect(64 + c, y + 1 + c, 1, 5 - 2 * c, sel ? T.bg : T.accent);   // playing
+  }
+  frame(75, 11, 82, 34, T.line);
+  for (let y = 0; y < 32; y++) for (let x = 0; x < 80; x++) px(76 + x, 12 + y, small[y * 80 + x]);
+  const nm = p.names[p.sel];
+  text(nm, 116 - (textW(nm, 2) >> 1), 50, T.ink, 2);
+  rect(0, 71, W, 1, T.line);
+  text('RELEASE SHIFT TO PLAY', 2, 74, T.dim);
+  const z = `${p.sel + 1}/${n}`; text(z, W - 2 - textW(z), 74, T.accent);
+}
+
+
+function step(M) {
+  const st = M.steps, a = M.tracks[M.track], len = a.len || 1, abs = (a.head >>> 8) - M.step_view;
+  const ph = M.playing && abs >= 0 && abs < 16 ? abs : -1;
+  let lo = 255; for (const n of st) if (n.on && n.note < lo) lo = n.note;
+  const first = M.step_view + M.pad_cell, last = Math.min(first + 8, len);
+  text(`${first + 1}-${last}/${len}`, 2, 10, T.ink);
+  const pages = Math.ceil(len / 8), sp = pages <= 16 ? 4 : 3, x0 = 158 - pages * sp;
+  for (let p = 0; p < pages; p++) rect(x0 + p * sp, 11, sp - 1, 2, p === Math.floor(first / 8) ? T.accent : T.line);
+  rect(M.pad_cell * 10, 62, 79, 1, T.dim);
+  for (let i = 0; i < 16 && M.step_view + i < len; i++) {
+    const x = i * 10, n = st[i].on ? st[i] : null;
+    if (n) {
+      const h = Math.min(26, 4 + (((n.note - lo) * 3) >> 1)), c = n.vel > 96 ? T.ink : T.dim;
+      for (let y = 0; y < h; y += 2) rect(x + 2, 44 - y, 5, 1, i === ph ? T.accent : c);
+    }
+    const y = 48;
+    if (i === ph) rect(x, y, 9, 12, T.accent);
+    else if (n && n.prob < 100) { frame(x, y, 9, 12, T.ink); dither(x + 1, y + 1, 7, 10, T.ink); }
+    else if (n && n.ratchet > 1) { const r = Math.min(5, n.ratchet), p = Math.floor(10 / r); for (let k = 0; k < r; k++) rect(x + k * p, y, p - 1, 12, T.ink); }
+    else if (n) rect(x, y, 9, 12, T.ink);
+    else px(x + 4, y + 6, T.dim);
+    if (n && n.accent) rect(x, y - 2, 9, 1, T.warn);
+    if (i % 4 === 0) text(String(M.step_view + i + 1), x + 1, 64, T.dim);
+  }
+  const sx = M.step_sel * 10;
+  for (const [ox, oy] of [[-1, 46], [8, 46], [-1, 61], [8, 61]]) { rect(sx + ox, oy, 2, 1, T.warn); rect(sx + ox + (ox < 0 ? 0 : 1), oy + (oy < 50 ? 0 : -1), 1, 2, T.warn); }
+  const n = st[M.step_sel];
+  footer(n.on ? [['NOTE', noteName(n.note)], ['VEL', String(n.vel)], ['GATE', String(n.gate)], ['PRB', n.prob + '%']]
+              : [['NOTE', '--'], ['VEL', '--'], ['GATE', '--'], ['PRB', '--']]);
+}
+
+function arp(M) {
+  const a = M.arp, N = a.len, O = Math.max(1, a.octaves), bh = Math.floor(63 / O);
+  for (let b = 0; b < O; b++) if ((O - b - 1) & 1) dither(0, 8 + b * bh, W, bh, T.line);    // octave bands, top = highest
+  const seq = a.seq.slice(0, N), ranks = [...new Set(seq)].sort((p, q) => p - q), R = ranks.length;
+  const sp = N > 1 ? Math.floor(133 / (N - 1)) : 0, half = N > 1 ? Math.min(4, (sp - 2) >> 1) : 4;
+  const sw = N > 1 ? Math.floor(((a.swing - 50) * (sp - 1) * 2 + 50) / 100) : 0;
+  const pts = seq.map((p, k) => {
+    const rank = ranks.indexOf(p);
+    return [12 + (N > 1 ? Math.floor(k * 133 / (N - 1)) : 0) + (k & 1 ? sw : 0),
+            R > 1 ? 64 - Math.floor((rank * 231 + 5 * (R - 1) - 1) / (5 * (R - 1))) : 64];
+  });
+  for (let k = 1; k < N; k++) line(pts[k - 1][0], pts[k - 1][1], pts[k][0], pts[k][1], T.dim, true);
+  pts.forEach(([x, y], k) => {
+    const on = k === a.cur;
+    rect(x - half, y - 1, 2 * half + 1, on ? 3 : 2, on ? T.accent : T.ink);
+    if (on) { const s = noteName(seq[k]); text(s, x - (textW(s) >> 1), y - 8, T.accent); }
+  });
+  for (let b = 0; b < O; b++) text(`OCT ${O - b}`, 2, 10 + b * bh, T.dim);
+  footer([['DIV', a.div], ['SWG', String(a.swing)], ['MODE', a.mode], ['OCT', String(a.octaves)]]);
+}
+
+// ---------------------------------------------------------------- overlays (popup takeover of the hero zone)
+// Enter 140 ms ease-out cubic, hold 800 ms after the last touch, exit 110 ms ease-in; progress is Q15.
+// Frame timestamps can precede a touch's timestamp, so progress is clamped and only the finished exit closes it.
+const easeOut = x => { const u = 32768 - x; return 32768 - ((((u * u) >> 15) * u) >> 15); };
+const easeIn = x => (((x * x) >> 15) * x) >> 15;
+function overlayProgress(o, now) {
+  if (now - o.last < 800) return easeOut(Math.floor(Math.max(0, Math.min(140, now - o.t0)) * 32768 / 140));
+  const d = now - o.last - 800;
+  return d >= 110 ? -1 : 32768 - easeIn(Math.floor(d * 32768 / 110));
+}
+function drawOverlay(M, now) {
+  const o = U.ov; if (!o) return;
+  const p = overlayProgress(o, now);
+  if (p < 0) { U.ov = null; return; }
+  if (p === 0) return;
+  CL = { x0: 0, y0: 8, x1: (W * p + 16384) >> 15, y1: 71 };
+  const ox = (6 * (32768 - p) + 16384) >> 15;
+  rect(0, 8, W, 63, T.bg);
+  if (o.kind === POP_TRACK) {
+    const t = M.tracks[M.track];
+    text(String(M.track + 1), 8 + ox, 15, tk(1), 9);
+    text(t.name, 50 + ox, 16, T.ink, 3);
+    text(`CH ${pad2(t.ch)}  ${OUT_LONG[t.out]}`, 50 + ox, 37, T.dim);
+    for (let i = 0; i < 8; i++) rect(50 + ox + i * 8, 50, 6, 6, i === M.track ? T.accent : M.tracks[i].mute ? T.line : T.dim);
+  } else if (o.kind === POP_FX) {                       // the effect picked: its zone number, name, icon, the zones
+    const p = M.pick, f = p.cur, n = p.names.length;
+    text(String(f + 1), 8 + ox, 15, tk(1), 9);
+    text(p.names[f], 50 + ox, 16, T.ink, 3);
+    text(`EFFECT ${f + 1} OF ${n}`, 50 + ox, 37, T.dim);
+    if (f < ICONS.length) ICONS[f](137 + ox, 34);
+    for (let i = 0; i < n; i++) rect(50 + ox + i * 8, 50, 6, 6, i === f ? T.accent : T.dim);
+  } else if (o.kind === POP_MSG) {
+    text(M.msg[0], 8 + ox, 13, T.dim);
+    let sc = 4; while (sc > 1 && 8 + textW(M.msg[1], sc) > W - 4) sc--;   // largest size that fits the width
+    text(M.msg[1], 8 + ox, 22, T.ink, sc);
+  } else {
+    const k = M.knob, id = k.num ? 'K' + k.num : '', v = k.text || String(k.value);
+    ring(30 + ox, 40, 19, 24, 24576, 49152, (i, x, y) => rect(x - 1, y - 1, 2, 2, i * 4096 <= U.disp * 23 ? T.accent : T.line));
+    text(id, 30 + ox - (textW(id) >> 1), 38, T.dim);
+    text(id ? `${id} ${k.name}` : k.name, 62 + ox, 13, T.dim);
+    let sc = 6; while (sc > 1 && 62 + v.length * 4 * sc + 1 + textW(k.unit) > W - 2) sc--;
+    const e = text(v, 62 + ox, 22, T.ink, sc);
+    text(k.unit, e + 1, 22 + 5 * sc - 6, T.dim);
+  }
+  CL = { x0: 0, y0: 0, x1: W, y1: H };
+}
+
+// phosphor afterglow: a pixel leaving ink/accent fades through dim, dim, line before reaching the background
+function afterglow() {
+  for (let i = 0; i < fb.length; i++) {
+    const c = fb[i];
+    if (c === T.ink || c === T.accent) glow[i] = 3;
+    else if (glow[i] && c === T.bg) { fb[i] = glow[i] > 1 ? T.dim : T.line; glow[i]--; }
+    else glow[i] = 0;
+  }
+}
+
+// MENU: tabs along the footer (the open one inverted); a 5-row list, the selection an ink bar, the value being
+// changed in the accent colour; a scroll mark.
+function tabs(M) {
+  rect(0, 71, W, 1, T.line);
+  M.menu.tabs.forEach((t, i) => {
+    const x = i * 40 + 2;
+    if (i === M.menu.tab) { rect(x - 2, 72, textW(t) + 4, 8, T.ink); text(t, x, 74, T.bg); }
+    else text(t, x, 74, T.dim);
+  });
+}
+function menu(M) {
+  const mn = M.menu;
+  for (let r = 0; r < MENU_ROWS; r++) {
+    const i = mn.top + r, y = 10 + r * 12;
+    if (i >= mn.count) break;
+    const sel = i === mn.sel;
+    if (sel) rect(2, y - 2, W - 8, 11, T.ink);
+    text(mn.name[r], 5, y, sel ? T.bg : T.dim);
+    const vx = W - 8 - textW(mn.value[r]);
+    if (sel && mn.edit) { rect(vx - 3, y - 2, W - 8 - vx + 3, 11, T.accent); text(mn.value[r], vx, y, T.bg); }
+    else text(mn.value[r], vx, y, sel ? T.bg : T.ink);
+  }
+  const n = mn.count || 1, h = Math.floor(60 * MENU_ROWS / Math.max(n, MENU_ROWS));
+  rect(W - 3, 9, 1, 60, T.line);
+  rect(W - 3, 9 + Math.floor(60 * mn.top / n), 1, h, T.accent);
+  tabs(M);
+}
+
+// ---------------------------------------------------------------- BOOT: "dot-matrix assemble" (firmware/src/ui/ui_boot.c)
+//   0 .. ASSEMBLE   each logo dot waits at a scattered spot flickering like static, then flies to its place on its own
+//                   curved path, ease-out cubic; all have landed at ASSEMBLE
+//   .. + SWEEP      a playhead sweeps the logo; the dots it passes light in the accent and fade behind it (the pads
+//                   light from the same wave: bootLight)
+//   .. BOOT_MS      the whole layer dissolves dot by dot (ordered dither, one logo dot per cell) into the live screen
+// Nothing is stored per dot: spot, wait and curve come from a hash of its index, so a frame is a pure function of t.
+const BOOT_MS = 1200, LOGO = 'OPEN MPK4', BOOT_SEED = 0x4F4D504B;
+const B_WAIT = 240, B_FLY = 320, B_ASSEMBLE = B_WAIT + B_FLY, B_SWEEP = 360, B_DISSOLVE = B_ASSEMBLE + B_SWEEP;
+const B_FLICKER = 40, B_BOW = 20, B_TRAIL = 48;
+function hash(a) {
+  a = (a ^ (a >>> 16)) >>> 0; a = Math.imul(a, 0x7FEB352D) >>> 0; a = (a ^ (a >>> 15)) >>> 0; a = Math.imul(a, 0x846CA68B) >>> 0;
+  return (a ^ (a >>> 16)) >>> 0;
+}
+function bootLogo() {                                  // the largest dotted size that fits with a 4 px margin, centred
+  let sc = Math.floor(H / 5); while (sc > 1 && textW(LOGO, sc) > W - 8) sc--;
+  const w = textW(LOGO, sc);
+  return { x: (W - w) >> 1, y: (H - 5 * sc) >> 1, w, sc };
+}
+const bootPlayhead = (t, g) => g.x + Math.floor((t - B_ASSEMBLE) * (g.w + B_TRAIL) / B_SWEEP);
+function bootWave(t, g, x) {
+  if (t < B_ASSEMBLE || t >= B_DISSOLVE) return 0;
+  const d = bootPlayhead(t, g) - x;
+  return d < 0 || d >= B_TRAIL ? 0 : 256 - Math.floor(d * 256 / B_TRAIL);
+}
+// the sweep's light 0..256 at num/den of the way across the logo: what the pads show
+function bootLight(t, num, den) { const g = bootLogo(); return bootWave(t, g, g.x + Math.floor(g.w * num / den)); }
+const bootReveal = t => t < B_DISSOLVE ? 0 : 1 + Math.floor((t - B_DISSOLVE) * 16 / (BOOT_MS - B_DISSOLVE));
+function boot(t) {
+  const g = bootLogo(), d = dotSize(g.sc);
+  let i = 0;
+  mask(bootReveal(t), g.sc, g.x, g.y);
+  rect(0, 0, W, H, T.bg);
+  if (T.ghost) text(LOGO, g.x, g.y, T.line, g.sc);   // every cell unlit: the LCD's ghost of the logo
+  for (let k = 0; k < LOGO.length; k++) {
+    const gl = F[LOGO[k]];
+    for (let b = 0; b < 15; b++) {
+      if (gl[b] !== '1') continue;
+      const tx = g.x + k * 4 * g.sc + (b % 3) * g.sc, ty = g.y + Math.floor(b / 3) * g.sc;
+      const h0 = hash(BOOT_SEED + i * 3), h1 = hash(BOOT_SEED + i * 3 + 1), h2 = hash(BOOT_SEED + i * 3 + 2);
+      i++;
+      const sx = h0 % (W - d + 1), sy = (h0 >>> 16) % (H - d + 1), wait = h1 % B_WAIT;
+      if (t < wait) { if (hash((h1 + Math.floor(t / B_FLICKER)) >>> 0) & 3) rect(sx, sy, d, d, T.dim); continue; }   // static
+      if (t - wait < B_FLY) {                            // a quadratic curve through a control point off the line
+        const cx = ((sx + tx) >> 1) + h2 % (2 * B_BOW + 1) - B_BOW, cy = ((sy + ty) >> 1) + (h2 >>> 16) % (2 * B_BOW + 1) - B_BOW;
+        const e = easeOut(Math.floor((t - wait) * 32768 / B_FLY)), u = 32768 - e;
+        const a = (u * u) >> 15, m = (u * e) >> 14, c = (e * e) >> 15;
+        rect((a * sx + m * cx + c * tx + 16384) >> 15, (a * sy + m * cy + c * ty + 16384) >> 15, d, d, T.ink);
+        continue;
+      }
+      rect(tx, ty, d, d, bootWave(t, g, tx) > 128 ? T.accent : T.ink);
+    }
+  }
+  if (t >= B_ASSEMBLE && t < B_DISSOLVE && bootPlayhead(t, g) < g.x + g.w) rect(bootPlayhead(t, g), g.y - 4, 1, 5 * g.sc + 7, T.accent);
+  mask(0, 1, 0, 0);
+}
+
+const DRAW = [home, tracks, chord, wheel, step, arp, menu];
+// One call per main-loop pass; true = a new frame is in fb (send it). Timing state advances on every call.
+function uiFrame(M, now) {
+  if (M.theme !== U.theme) { U.theme = M.theme; T = themeOf(M.theme); glow.fill(0); }
+  const dt = U.last < 0 ? 0 : Math.max(0, Math.min(50, now - U.last)); U.last = now;
+  if (M.popup.kind !== POP_NONE && M.popup.touch !== U.seen) {
+    U.seen = M.popup.touch;
+    if (U.ov && U.ov.kind === M.popup.kind) U.ov.last = M.popup.touch;
+    else U.ov = { kind: M.popup.kind, t0: M.popup.touch, last: M.popup.touch };
+  }
+  const k = M.knob, span = k.max - k.min;
+  const v = span > 0 ? Math.max(0, Math.min(4096, Math.trunc((k.value - k.min) * 4096 / span))) : 0;
+  if (U.disp < 0) U.disp = v;
+  else { const s = Math.trunc((v - U.disp) * CHASE[dt] / 65536); U.disp = CHASE[dt] && !s ? v : U.disp + s; }
+  if (M.chord.serial !== U.serial) { U.serial = M.chord.serial; U.flash = now; }
+  if (T.fps && U.drawn >= 0 && (now - U.drawn) * T.fps < 1000) return false;
+  U.drawn = now;
+  CL = { x0: 0, y0: 0, x1: W, y1: H };
+  MK = { lv: 0, cell: 1, ox: 0, oy: 0 };
+  const bt = (now - M.boot.t0) >>> 0, booting = M.boot.on && bt < BOOT_MS;
+  if (!booting || bootReveal(bt)) {                     // the live screen (under the boot layer as it dissolves)
+    fb.fill(T.bg);
+    if (M.pick.on) picker(M); else DRAW[M.screen](M, now);
+    status(M, now);
+    drawOverlay(M, now);
+    if (M.mod > 0) { rect(0, 8, 2, 63, T.line); const h = Math.floor((M.mod * 126 + 127) / 254); rect(0, 71 - h, 2, h, T.accent); }
+  }
+  if (booting) boot(bt);
+  if (T.glow) afterglow();
+  return true;
+}
+// ================================================================ UI RENDERER (end)
+
+// ---------------------------------------------------------------- display
+const rgb8 = c => { const r = (c >> 11) & 31, g = (c >> 5) & 63, b = c & 31; return [(r << 3) | (r >> 2), (g << 2) | (g >> 4), (b << 3) | (b >> 2)]; };
+const to32 = c => { const [r, g, b] = rgb8(c); return (255 << 24) | (b << 16) | (g << 8) | r; };
+const css = c => { const [r, g, b] = rgb8(c); return `rgb(${r},${g},${b})`; };
+function paint(ctx, pix) {
+  const img = ctx.createImageData(W, H), o = new Uint32Array(img.data.buffer);
+  for (let i = 0; i < W * H; i++) o[i] = to32(pix[i]);
+  ctx.putImageData(img, 0, 0);
+}
+
+if (location.search.includes('compare')) compareView(); else live();
+
+// ---------------------------------------------------------------- compare: firmware frames next to this renderer's
+function compareView() {
+  document.body.classList.add('cmp');
+  const s = document.createElement('script');
+  s.src = '../../../firmware/test/ui/out/frames.js';
+  s.onerror = () => { document.getElementById('cmpSum').textContent = 'No firmware frames yet: run `make ui-host` in firmware/.'; };
+  s.onload = () => {
+    let bad = 0;
+    const list = document.getElementById('cmpList');
+    for (const f of window.C_FRAMES) {
+      uiInit();
+      for (const [now, M] of f.seq) uiFrame(M, now);
+      const bin = atob(f.rgb565), c = new Uint16Array(W * H), diff = new Uint16Array(W * H);
+      for (let i = 0; i < W * H; i++) c[i] = bin.charCodeAt(2 * i) | (bin.charCodeAt(2 * i + 1) << 8);
+      let n = 0;
+      for (let i = 0; i < W * H; i++) { const same = c[i] === fb[i]; n += !same; diff[i] = same ? (fb[i] >> 2) & 0x39E7 : 0xF800; }
+      bad += n > 0;
+      const el = document.createElement('div'); el.className = 'shot';
+      el.innerHTML = `<div class="${n ? 'bad' : ''}">${f.name} · ${n ? n + ' pixels differ' : 'identical'}</div><div class="cv"></div>`;
+      for (const [label, pix] of [['C', c], ['JS', fb], ['diff', diff]]) {
+        const cv = Object.assign(document.createElement('canvas'), { width: W, height: H, title: label });
+        paint(cv.getContext('2d'), pix); el.querySelector('.cv').appendChild(cv);
+      }
+      list.appendChild(el);
+    }
+    document.getElementById('cmpSum').textContent = `${window.C_FRAMES.length} firmware frames (left), this page's renderer (middle), differences in red (right): ${bad ? bad + ' differ' : 'all identical'}.`;
+  };
+  document.head.appendChild(s);
+}
+
+// ---------------------------------------------------------------- live lab: a mock engine fills the view model
+function live() {
+  const scr = document.getElementById('scr'), sctx = scr.getContext('2d');
+  const mctx = document.getElementById('mini').getContext('2d');
+  const S = { screen: 0, theme: 0, bpm: 124, clock: 0, clockOut: true, playing: true, rec: false, track: 1, mod: 0, modMs: -1e9, pos: 0, speed: 1, sel: 4,
+              popup: { kind: POP_NONE, touch: 0 }, knob: 57,
+              fx: 0, eff: 0, engage: -1e9, glide: 0, glideV: 0, wowPh: 0,        // GLIDE at first boot (core default)
+              shift: false, picking: false, pick: 0,
+              tab: 0, row: [0, 0, 0], edit: false };
+  function rng(seed) { return () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296; }
+  const DOR = p => 62 + [0, 2, 3, 5, 7, 9, 10][p % 7] + 12 * Math.floor(p / 7);
+  const TRACKS = [['DRUMS', 10], ['BASS', 2], ['KEYS', 3], ['LEAD', 4], ['PAD', 5], ['ARP', 6], ['PERC', 7], ['FX', 8]].map(([name, ch], i) => {
+    const r = rng(i * 977 + 13), notes = [], dens = [.55, .35, .25, .3, .12, .5, .4, .15][i];
+    let on = 0, tie = 0;
+    for (let s = 0; s < 32; s++) if (r() < dens) {
+      const len = i === 4 ? 8 : 1 + Math.floor(r() * (i === 3 ? 3 : 2));
+      notes.push({ s, note: DOR(Math.floor(r() * 12)), v: 50 + Math.floor(r() * 78), prob: r() < .2 ? 50 : 100, acc: r() < .2, rat: r() < .1 });
+      on |= 1 << s; for (let j = 1; j < len && s + j < 32; j++) tie |= 1 << (s + j);
+      s += len - 1;
+    }
+    return { name, ch, notes, on: on >>> 0, tie: tie >>> 0, mute: i === 6, out: [1, 0, 2][i % 3], len: 32 };
+  });
+  const CHORDS = [
+    { n: 'Dm7', r: 'II', q: 'MIN7', tones: [62, 65, 69, 72], pad: 1 },
+    { n: 'G7',  r: 'V',  q: 'DOM7', tones: [67, 71, 74, 77], pad: 4 },
+    { n: 'CM7', r: 'I',  q: 'MAJ7', tones: [60, 64, 67, 71], pad: 0 },
+    { n: 'Am7', r: 'VI', q: 'MIN7', tones: [69, 72, 76, 79], pad: 5 },
+  ];
+  const ARP = [74, 77, 81, 84, 86, 89, 93, 96];
+
+  // mock of core/wheelfx.c: the catalogue in wheel order, each effect's request for a wheel position
+  const RANGE = 2, DEPTH = 1, steps = (v, n) => Math.floor(v * (n + 1) / 128), ZONES = 9;
+  const FX = [
+    ['GLIDE', v => ({})], ['BLOOM', v => ({ bloom: steps(v, WFX_BLOOM_STEPS) })], ['RISE', v => ({ rise: steps(v, WFX_RISE_STEPS) })],
+    ['SHIMMER', v => ({ shimmer: steps(v, 6) })], ['SWELL', v => ({ swell: Math.floor(v * 384 / 127) })],
+    ['SPREAD', v => ({ spread: steps(v, WFX_SPREAD_STEPS) })], ['STRUM', v => ({ roll: v, alt: v >= 96 })],
+    ['DENSITY', v => ({ rate: steps(v, 2), ratchet: steps(v, 4) })],
+    ['STUTTER', v => { const k = steps(v, 4); return { slice: k ? 96 >> (k - 1) : 0 }; }],
+  ];
+  const NAMES = FX.map(f => f[0]);
+  // the picker's zones: an equal share of the travel each, a border crossed only 2 steps past it (no flicker)
+  function zoneOf(v, cur) {
+    const z = Math.floor(v * ZONES / 128);
+    if (z > cur && Math.floor((v - 2) * ZONES / 128) <= cur) return cur;
+    if (z < cur && Math.floor((v + 2) * ZONES / 128) >= cur) return cur;
+    return z;
+  }
+  function voice(base, rise, spread) {                     // wfx_voice: octave moves only
+    const cur = base.slice();
+    for (let k = 0; k < rise; k++) { let lo = 0; cur.forEach((c, i) => { if (c < cur[lo]) lo = i; }); if (cur[lo] + 12 > 127) break; cur[lo] += 12; }
+    if (spread && cur.length > 1) {
+      const n = cur.length, rank = cur.map((c, i) => cur.filter((d, j) => d < c || (d === c && j < i)).length);
+      cur.forEach((c, i) => { let v = c + 12 * Math.floor(rank[i] * spread / (n - 1)); while (v > 127) v -= 12; cur[i] = v; });
+    }
+    return cur;
+  }
+  function wheelModel(fx, v, base, now, preview) {
+    const o = Object.assign({ rise: 0, spread: 0, rate: 0, ratchet: 0, bloom: 0, shimmer: 0, swell: 0, roll: 0, alt: false, slice: 0 }, FX[fx][1](v));
+    const glide = fx !== 0 ? 0 : preview ? -glideDepth(v) : S.glide, notes = voice(base, o.rise, o.spread), pad = a => a.concat(Array(8 - a.length).fill(0));
+    const beatMs = 60000 / S.bpm, sinceBeat = (S.pos % 1) * 96, swellLen = o.swell;
+    const k = swellLen ? Math.min(1, sinceBeat / swellLen) : 1;
+    return { fx, name: FX[fx][0], value: v,
+             speed: Math.round(Math.pow(2, glide * RANGE / (8192 * 12)) * 65536), bend: Math.round(glide), wow: Math.round(Math.abs(glide) / 8),
+             range: RANGE, depth: DEPTH, bloom: o.bloom, shimmer: o.shimmer,
+             swell: o.swell, expr: Math.floor(127 * k * k), vel: Math.floor((381 - v) * 100 / 381),
+             roll: Math.floor(v * beatMs / 8 / 127), alt: o.alt,
+             rise: o.rise, spread: o.spread, rate: o.rate, ratchet: o.ratchet, slice: o.slice,
+             n: base.length, base: pad(base), notes: pad(notes) };
+  }
+
+  // menu: tabs of rows (mock values)
+  const TABS = ['TRACKS', 'ARP', 'GLOBAL'];
+  const ROWS = [
+    [['TRACK CHANNEL', () => `T${S.track + 1} CH ${TRACKS[S.track].ch}`], ['TRACK OUTPUT', () => OUT_SHORT[TRACKS[S.track].out]],
+     ['TRACK MUTE', () => TRACKS[S.track].mute ? 'ON' : 'OFF'], ['TRACK SOLO', () => 'OFF'], ['TRACK LENGTH', () => '32 STEPS'],
+     ['TRACK SWING', () => '50%'], ['QUANTIZE', () => '1/16'], ['CLEAR TRACK', () => 'PUSH'], ['CLEAR PATTERN', () => 'PUSH'], ['SONG', () => '3 STEPS']],
+    [['ARP GATE', () => '60%'], ['ARP ACCENT', () => 'OFF'], ['ARP RATCHET', () => 'X1'], ['REPEAT RATE', () => '1/16']],
+    [['THEME', () => THEMES[S.theme].name.split(' ')[0]], ['KEY MAP', () => 'SPREAD'], ['SCALE CHORDS', () => 'TRIADS'], ['PAD OCTAVE', () => '+0'],
+     ['CLOCK', () => 'FOLLOW'], ['CLOCK OUT', () => 'DIN'], ['CLICK CHANNEL', () => '10'], ['BEND RANGE', () => `${RANGE} ST`],
+     ['GLIDE DEPTH', () => `${DEPTH} ST`], ['HARDWARE TEST', () => 'PUSH']]];
+  function menuModel() {
+    const rows = ROWS[S.tab], sel = S.row[S.tab], top = Math.max(0, Math.min(rows.length - MENU_ROWS, sel - (MENU_ROWS >> 1))), vis = rows.slice(top, top + MENU_ROWS);
+    const pad = a => a.concat(Array(MENU_ROWS - a.length).fill(''));
+    return { tabs: TABS, tab: S.tab, count: rows.length, sel, top, edit: S.edit, name: pad(vis.map(r => r[0])), value: pad(vis.map(r => r[1]())) };
+  }
+  function model(now) {
+    const pos = Math.floor(S.pos * 65536) >>> 0, bar = Math.floor(S.pos / 4);
+    const tracks = TRACKS.map(t => ({ ...t, head: Math.floor(S.pos * 1024) % (t.len * 256) }));   // each track's own playhead
+    const t = tracks[S.track], view = Math.floor((t.head >>> 8) / 16) * 16, c = CHORDS[bar % 4];
+    const steps16 = Array.from({ length: 16 }, (_, i) => {
+      const n = t.notes.find(n => n.s === view + i);
+      return n ? { on: true, note: n.note, vel: n.v, gate: 50, prob: n.prob, ratchet: n.rat ? 2 : 1, accent: n.acc }
+               : { on: false, note: 0, vel: 0, gate: 0, prob: 0, ratchet: 0, accent: false };
+    });
+    const mod = Math.round(S.mod * 127);
+    // picking: the zone under the wheel previewed, sweeping by itself; otherwise the effect picked, at the wheel
+    // (just picked: easing in)
+    const sweep = Math.abs(((now / 12) % 254) - 127) | 0;
+    const W8 = S.picking ? wheelModel(S.pick, sweep, c.tones, now, true) : wheelModel(S.fx, engaged(now), c.tones, now, false);
+    return {
+      boot: S.boot,
+      screen: S.screen, theme: S.theme, track: S.track,
+      playing: S.playing, armed: false, recording: S.rec, overdub: false,
+      bpm10: S.bpm * 10, clock: S.clock, clock_out: S.clockOut, pos, speed: Math.round(S.speed * 65536), loop_len: 64,
+      key: 'D', scale: 'DORIAN', scale_short: 'DOR', style: 'NEO SOUL 1', style_short: 'NEO1', voicing: 'SMTH', inversion: 1, octave: 0,
+      pads: ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'I+'], now: `${c.n.toUpperCase()}  ${c.tones.map(noteName).join(' ')}`,
+      chord: { name: c.n, roman: c.r, quality: c.q, next: CHORDS[(bar + 1) % 4].n, tones: c.tones, n_tones: 4, pad: c.pad, serial: bar & 255 },
+      tracks,
+      steps: steps16, step_view: view, pad_cell: S.sel & 8, step_sel: S.sel,
+      arp: { seq: ARP, len: ARP.length, cur: S.playing ? (pos >>> 14) % ARP.length : -1, octaves: 2, swing: 55, div: '1/16', mode: 'UP' },
+      mod, wheel: W8, pick: { on: S.picking, sel: S.pick, cur: S.fx, names: NAMES },
+      popup: S.popup,
+      knob: { num: 2, name: 'SWING', value: S.knob, min: 50, max: 75, text: '', unit: '%' },
+      msg: ['NEXT PATTERN', 'P3 AT LOOP END'],
+      menu: menuModel(),
+    };
+  }
+
+  // mock GLIDE (core/wheelfx.h): the depth on its perceptual curve (silent at rest, fading in over the first 8 steps to
+  // the depth whose wow (depth / 8) is just heard, 6 cents, then equal ratios per step up to the depth at the top); the
+  // pitch moves there as a damped spring (period 1.2 s, 60 % of critical: a fast throw swoops ~9 % past); the loop's
+  // speed follows
+  const HEARD = 6, ONSET = 8, SWOOP = 1.2, DAMP = 0.6;
+  function glideDepth(v) {
+    const full = DEPTH * 8192 / RANGE, heard = HEARD * 8 * 8192 / (RANGE * 100);
+    if (!v) return 0;
+    if (heard >= full) return full * v / 127;
+    return v <= ONSET ? heard * v / ONSET : full * Math.pow(heard / full, (127 - v) / (127 - ONSET));
+  }
+  // an effect engaging (picked) eases from 0 to the wheel over ENGAGE_MS, ease-out (app_wheel.c)
+  const ENGAGE_MS = 120;
+  function engaged(now) { const r = Math.max(0, ENGAGE_MS - (now - S.engage)); return S.eff - Math.floor(S.eff * r * r / (ENGAGE_MS * ENGAGE_MS)); }
+  function update(dt) {
+    const target = S.fx === 0 ? -glideDepth(engaged(performance.now())) : 0, wn = 2 * Math.PI / SWOOP;
+    for (let t = 0; t < dt; t += .001) { S.glideV += (wn * wn * (target - S.glide) - 2 * DAMP * wn * S.glideV) * .001; S.glide += S.glideV * .001; }
+    if (Math.abs(target - S.glide) < 4 && Math.abs(S.glideV) < 250) { S.glide = target; S.glideV = 0; }
+    if (S.playing) S.pos += dt * S.bpm / 60;
+  }
+
+  // the pads as on the unit: 2 rows of 4, pads 5-8 above 1-4 (pad p in column p % 4)
+  const PAD_COLS = 4, padsEl = document.getElementById('pads');
+  const pads = Array.from({ length: 8 }, () => Object.assign(document.createElement('div'), { className: 'pad' }));
+  [4, 5, 6, 7, 0, 1, 2, 3].forEach(p => padsEl.appendChild(pads[p]));
+  const mix = (a, b, k) => { const p = rgb8(a), q = rgb8(b); return `rgb(${p.map((v, i) => Math.round(v + (q[i] - v) * k)).join(',')})`; };
+  function padColors(M, now) {
+    const on = T.accent, dim = T.line, off = c565('#151515');
+    if (M.boot.on) {                                    // the boot sweep: each column as the playhead crosses it
+      pads.forEach((el, p) => { el.style.background = mix(off, on, bootLight(now - M.boot.t0, 2 * (p % PAD_COLS) + 1, 2 * PAD_COLS) / 256); });
+      return;
+    }
+    pads.forEach((el, i) => {
+      let c = dim;
+      if (S.screen === 1) c = i === S.track ? on : TRACKS[i].mute ? off : T.dim;
+      else if (S.screen === 4) { const ph = (M.tracks[M.track].head >>> 8) - M.step_view - M.pad_cell; c = i === ph && S.playing ? on : M.steps[M.pad_cell + i].on ? T.ink : off; }
+      else c = i === M.chord.pad ? on : dim;
+      el.style.background = css(c);
+    });
+  }
+
+  let last = performance.now(), frames = 0, fpsT = last;
+  function tick(t) {
+    // a frame's timestamp is when the frame began, which can be before the performance.now() `last` was first set to:
+    // never step the transport back (a negative position has no bar, so no chord)
+    const now = Math.floor(t), dt = Math.max(0, Math.min(.05, (t - last) / 1000)); last = t;
+    update(dt);
+    if (S.screen === 3 && !S.picking && t - S.modMs > 1500 && S.glide === 0 && S.prev !== undefined) setScreen(S.prev);   // the wheel view times out
+    if (S.scrub !== null) S.boot = { on: true, t0: now - S.scrub };   // held at the scrubbed time
+    else if (S.boot.on && now - S.boot.t0 >= BOOT_MS) S.boot = { on: false, t0: S.boot.t0 };
+    const M = model(now);
+    if (uiFrame(M, now)) { paint(sctx, fb); paint(mctx, fb); padColors(M, now); frames++; }
+    if (t - fpsT > 500) { document.getElementById('fps').textContent = `${Math.round(frames * 1000 / (t - fpsT))} FPS`; frames = 0; fpsT = t; }
+    requestAnimationFrame(tick);
+  }
+
+  const tabs = document.getElementById('tabs');
+  const tabBtns = SCREENS.map((s, i) => { const b = Object.assign(document.createElement('button'), { textContent: `${i + 1} ${s}` }); b.onclick = () => setScreen(i); tabs.appendChild(b); return b; });
+  function setScreen(i) { S.screen = i; S.prev = undefined; tabBtns.forEach((b, j) => b.classList.toggle('on', j === i)); }
+  function setTheme(i) { S.theme = i; document.getElementById('themeName').textContent = `THEME ${i + 1}/${THEMES.length} · ${THEMES[i].name}`; }
+  function poke(kind) { S.popup = { kind, touch: Math.floor(performance.now()) }; }
+  function trackStep(d) { S.track = (S.track + d + 8) % 8; poke(POP_TRACK); }
+  function toggle(id, key) { S[key] = !S[key]; document.getElementById(id).classList.toggle('on', S[key]); }
+  // menu: − / + walk the tabs, the encoder scrolls, push edits
+  function menuOpen(tab) { const prev = S.screen; setScreen(6); S.tab = tab; S.edit = false; S.back = prev; }
+  function menuStep(d) { S.tab = (S.tab + d + TABS.length) % TABS.length; S.edit = false; }
+  function menuEnc(d) { if (!S.edit) S.row[S.tab] = Math.max(0, Math.min(ROWS[S.tab].length - 1, S.row[S.tab] + d)); }
+  function menuPush() { S.edit = !S.edit; }
+  // SHIFT held + the wheel moved: the picker; SHIFT let go after a move: that effect plays at once, easing in; SHIFT
+  // without a wheel move keeps its usual meaning
+  function shift(on) {
+    if (on === S.shift) return;
+    S.shift = on; document.getElementById('shiftBtn').classList.toggle('on', on);
+    if (!on && S.picking) { S.picking = false; S.fx = S.pick; S.eff = Math.round(S.mod * 127); S.engage = performance.now(); S.glide = 0; S.glideV = 0; poke(POP_FX); }
+  }
+  document.getElementById('trkDn').onclick = () => S.screen === 6 ? menuStep(-1) : trackStep(-1);
+  document.getElementById('trkUp').onclick = () => S.screen === 6 ? menuStep(1) : trackStep(1);
+  document.getElementById('shiftBtn').onclick = () => shift(!S.shift);
+  document.getElementById('menuBtn').onclick = () => S.screen === 6 ? setScreen(S.back ?? 0) : menuOpen(0);
+  document.getElementById('play').onclick = () => toggle('play', 'playing');
+  document.getElementById('rec').onclick = () => toggle('rec', 'rec');
+  document.getElementById('theme').onclick = () => setTheme((S.theme + 1) % THEMES.length);
+  document.getElementById('mod').oninput = e => {
+    S.mod = e.target.value / 1000; S.modMs = performance.now();
+    const v = Math.round(S.mod * 127);
+    if (S.shift) { if (!S.picking) { S.picking = true; S.pick = Math.floor(v * ZONES / 128); } S.pick = zoneOf(v, S.pick); }
+    else S.eff = v;
+    if (S.screen !== 6 && S.screen !== 3) { const p = S.screen; setScreen(3); S.prev = p; }   // the wheel takes the screen
+  };
+  // boot: replay (in any theme), scrub; a press on the device or the keyboard while it plays skips it and is consumed
+  S.boot = { on: true, t0: Math.floor(performance.now()) }; S.scrub = null;
+  const scrubEl = document.getElementById('bootScrub'), scrubT = document.getElementById('bootT');
+  function replay() { S.scrub = null; scrubT.textContent = 'live'; uiInit(); S.boot = { on: true, t0: Math.floor(performance.now()) }; }
+  function bootTake(e) {
+    if (!S.boot.on || S.scrub !== null) return;
+    S.boot = { on: false, t0: S.boot.t0 }; e.stopImmediatePropagation(); e.preventDefault();
+  }
+  addEventListener('keydown', bootTake, true);
+  document.querySelector('.device').addEventListener('click', bootTake, true);
+  document.getElementById('bootReplay').onclick = replay;
+  THEMES.forEach((th, i) => {
+    const b = Object.assign(document.createElement('button'), { textContent: th.name });
+    b.onclick = () => { setTheme(i); replay(); };
+    document.getElementById('bootThemes').appendChild(b);
+  });
+  scrubEl.oninput = () => { S.scrub = +scrubEl.value; scrubT.textContent = `${S.scrub} ms`; };
+
+  scr.addEventListener('wheel', e => {
+    e.preventDefault();
+    const d = e.deltaY < 0 ? 1 : -1;
+    if (S.screen === 6) menuEnc(-d);
+    else { S.knob = Math.max(50, Math.min(75, S.knob + d)); poke(POP_KNOB); }
+  }, { passive: false });
+  addEventListener('keydown', e => {
+    if (e.key >= '1' && e.key <= '7') setScreen(+e.key - 1);
+    else if (e.key === 'm' || e.key === 'M') poke(POP_MSG);
+    else if (e.key === 'Shift') shift(true);
+    else if (S.screen === 6 && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) { e.preventDefault(); menuEnc(e.key === 'ArrowDown' ? 1 : -1); }
+    else if (S.screen === 6 && e.key === 'Enter') menuPush();
+    else if (e.key === 'Escape') { if (S.screen === 6) setScreen(S.back ?? 0); else menuOpen(0); }
+    else if (e.key === '[') S.screen === 6 ? menuStep(-1) : trackStep(-1);
+    else if (e.key === ']') S.screen === 6 ? menuStep(1) : trackStep(1);
+    else if (e.key === 't' || e.key === 'T') document.getElementById('theme').click();
+    else if (e.key === ' ') { e.preventDefault(); toggle('play', 'playing'); }
+    else if (e.key === 'r' || e.key === 'R') toggle('rec', 'rec');
+    else if (e.key === 'ArrowLeft') S.sel = (S.sel + 15) % 16;
+    else if (e.key === 'ArrowRight') S.sel = (S.sel + 1) % 16;
+  });
+
+  addEventListener('keyup', e => { if (e.key === 'Shift') shift(false); });
+  uiInit(); setTheme(0); setScreen(0);
+  requestAnimationFrame(tick);
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,6 @@
+.DS_Store
+build/
+__pycache__/
+*.pyc
+# your program backups (tools/mpk4_backup.py)
+backup/
