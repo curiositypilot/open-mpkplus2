@@ -90,8 +90,8 @@ new bits, changed bits, 64-bit tick at +8). Consumer: fn `0x0800D50C`.
 
 | idx | Name | Mark | Why |
 |---|---|---|---|
-| 11 | SHIFT | [M] | bootloader combo column 3 of row 11 (`0x08004F68`) |
-| 13 | UNDO | [M] | bootloader combo column 5 of row 11 |
+| 11 | SHIFT | [H] | bootloader combo column 3 of row 11 (`0x08004F68`); SHIFT + UNDO at plug-in gave the Upgrade screen on a unit (2026-12-19) |
+| 13 | UNDO | [H] | bootloader combo column 5 of row 11; same check on a unit. Which of the two is column 3 and which column 5 is still from the stock handlers [M] |
 | 14 | encoder push | [M] | handler prints the "Press Enter" strings; no LED |
 | 12 | PLUGIN/DAW | [M] | bicolour LED, same idx as the Mini IV |
 | 0–5 | OCT-, OCT+, ARP, LATCH, NOTE REPEAT, TAP | GUESS | Mini IV order |
@@ -200,7 +200,12 @@ USART1 TX on PB6, init `0x08020840`. No DIN in.
 USB `09E8:0003`. The `C4` reply ends in `0x01` (`movs r1, #1` at `0x08004B18`); do not gate on that byte.
 App to update mode: `F0 47 <dev> 03 74 00 00 F7` (manufacturer `0x47` at `0x080177EE`, product `0x03` at
 `0x08017966`, command `0x74` at `0x08017A3A`, the image's only `NVIC_SystemReset` at `0x08018192`).
-Recovery combo at boot: row 11 with columns 3 and 5 low (`0x08004F68`).
+Recovery combo at boot: row 11 with columns 3 and 5 low (`0x08004F68`). Checked by hand on a unit running stock
+1.14 (2026-12-19): SHIFT + UNDO held while plugging in USB shows "AKAI Professional / MPK mini Plus II / Upgrade /
+v01.14". In that mode the unit still enumerates as `09E8:0003` with bcdDevice 1.14, the same as the running app, so
+the USB ID cannot tell the two apart: the flasher asks with `C4` and takes only the reply `F4` for the bootloader.
+What the stock app answers to `C4` on its HID interface is not known (GUESS: `E4`, as on the Mini IV); the tools do
+not depend on it.
 
 Port rules that follow: the app must never erase or program at or above `0x36800` (the sector with the app-valid
 bytes, then stock storage, settings backup and settings page). Settings page bytes `0x2C–0x3B` are 16 header bytes
@@ -224,9 +229,12 @@ the Mini IV does not have; they are zero in the stock image. GUESS: factory CV t
 
 Each item is a GUESS above. Probe mode records what is needed to close it.
 
-1. Key order: is k = 0 the lowest C, with no reversal?
+1. Key order: is k = 0 the lowest C, with no reversal? A stock unit (1.14, capture 2026-12-19) sends notes 48-84 on
+   channel 1 for the 37 keys, lowest key first, velocities 8-101, and notes 36-43 on channel 10 for the 8 pads of
+   bank A. That fixes the notes; which matrix position each key is on still needs probe data.
 2. Button names for idx 0–5, 8–10, 16–21 (and confirm 11–14).
-3. Which panel pad is pad 1–8 (pad slot table), and the pressure curve.
+3. Which panel pad is pad 1–8 (pad slot table), and the pressure curve. The unit has 8 pads; "16 pads" on the box
+   is two banks of the same 8.
 4. Which panel knob is K1–K8, and the turn direction.
 5. Encoder direction.
 6. Sustain pedal polarity.

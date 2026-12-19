@@ -210,7 +210,8 @@ def analyse_sweeps(events, want, min_range, baseline=None):
 def analyse_encoder(events):
     e = [ev for ev in events if ev['type'] == 'ENC']
     if not e: return {'problems': ['no encoder event']}
-    return {'count_change': e[-1]['count'] - e[0]['count'] + (1 if e[0]['count'] > 0 else -1 if e[0]['count'] < 0 else 0),
+    # the first event of a turn is a pin leaving the detent, with the count still what it was before the turn
+    return {'count_change': e[-1]['count'] - e[0]['count'],
             'pin_states': [ev['b'] << 1 | ev['a'] for ev in e], 'last_count': e[-1]['count'], 'problems': []}
 
 
@@ -450,8 +451,10 @@ def selftest():
     r = analyse_sweeps(dec(m), 8, KNOB_MIN_RANGE)
     check('8 knobs swept left then right: slot, range and direction for each',
           [c['mux'] for c in r['controls']] == list(range(8)) and all(c['rises'] and c['min'] == 10 and c['max'] == 4080 for c in r['controls']))
-    r = analyse_encoder(dec([enc_msg(4, 100, [(1, 1), (1, 2)]), enc_msg(4, 200, [(3, 1), (4, 2)])]))
-    check('encoder: four clicks right count up by four', r['count_change'] == 4)
+    r = analyse_encoder(dec([enc_msg(4, 100, [(1, 1), (7, 2)]), enc_msg(4, 200, [(3, 1), (11, 2)])]))
+    check('encoder: four clicks right count up by four, whatever the count was before', r['count_change'] == 4)
+    r = analyse_encoder(dec([enc_msg(4, 100, [(2, 1), (1, 2)]), enc_msg(4, 200, [(3, 1), (0x3FFD, 2)])]))
+    check('encoder: four clicks counting down read as -4 (A and B swapped)', r['count_change'] == -4)
 
     print('walk-through run (scripted user and unit)')
     feed = {'idle': dec([enc_msg(6, 10, [(v, 2) for v in base]), enc_msg(7, 11, [(0, 2)] * ROWS),

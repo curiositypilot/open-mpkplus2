@@ -98,7 +98,10 @@ class Dev:
 
 
 def probe(d):
-    r = d.xfer(L.command(0xC4))
+    try:
+        r = d.xfer(L.command(0xC4))
+    except TimeoutError:
+        return 'silent', None            # no answer to C4: not the bootloader (it always answers)
     if r[2] == 0xE4: return 'app', None
     if r[2] == 0xF4: return 'bootloader', f'{r[3]:02X}.{r[4]:02X}'
     return 'unknown', r.hex()

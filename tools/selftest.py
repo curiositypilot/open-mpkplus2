@@ -204,8 +204,12 @@ def other_board_checks(stock, root):
     check('C4 reply F4: bootloader, with the installed version', mpk4_flash.probe(boot) == ('bootloader', '01.14'))
     check('C4 reply E4: the app is running (same USB ID), not the bootloader', mpk4_flash.probe(app) == ('app', None))
     check('any other C4 reply: unknown, never taken for the bootloader', mpk4_flash.probe(odd)[0] == 'unknown')
+    class Mute(FakeHid):
+        def xfer(self, pkt, timeout_ms=0): self.sent.append(bytes(pkt)); raise TimeoutError('no reply from device')
+    mute = Mute(b'')
+    check('no C4 reply at all: silent, never taken for the bootloader', mpk4_flash.probe(mute) == ('silent', None))
     check('the mode probe sends C4 only (no erase, no write)',
-          all(d.sent == [L.command(0xC4)] for d in (boot, app, odd)))
+          all(d.sent == [L.command(0xC4)] for d in (boot, app, odd, mute)))
     try:
         mpk4_flash.pick_midi_port(CASES[other]['stock_ports'] + [CASES[other]['ours']])
         check('the other board\'s MIDI ports refused', False, 'was accepted')

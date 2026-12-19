@@ -7,7 +7,7 @@
  *
  * Ways in (built only with PROBE_MODE, which `make BOARD=plus2` sets):
  *   - hold any key or button while plugging in USB (SHIFT + UNDO together is Akai's update mode, not this)
- *   - the SysEx F0 7D 50 32 7F F7 while the firmware runs (tools/plus2_probe.py --enter)
+ *   - the SysEx F0 7D 50 32 7F F7 while the firmware runs (tools/plus2_probe.py enter)
  *   - a PROBE_ALWAYS build (`make BOARD=plus2 PROBE=always`): probe mode on every power-on, the first image to flash
  * The way out is to unplug. It is never entered through a reset: a software reset lands in Akai's update mode.
  *

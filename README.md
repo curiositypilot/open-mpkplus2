@@ -1,3 +1,19 @@
+# OPEN MPK4, with an MPK mini Plus II port
+
+> **This is a fork.** It is [giusmarci/open-mpk4](https://github.com/giusmarci/open-mpk4) by Gius.Marci, with a board
+> layer added so the same firmware also builds for the **Akai MPK mini Plus II**. All credit for the firmware goes to
+> upstream; its LICENSE and NOTICE are unchanged. The Mini IV build is byte-identical to upstream's.
+>
+> **Plus II status: builds and passes every offline test; not yet run on a unit.** The pin map is read from Akai's
+> stock image and parts of it are guesses. Do not flash it as a daily driver. Start with
+> [docs/plus2-tuning.md](docs/plus2-tuning.md) (recovery, first flash, probe walk-through) and
+> [docs/hardware/plus2-hardware-map.md](docs/hardware/plus2-hardware-map.md). Build both boards and run all checks
+> with `scripts/build-both.sh`.
+
+Everything below is upstream's README for the Mini IV.
+
+---
+
 # OPEN MPK4
 
 **Open firmware for the Akai MPK mini IV.** A MIDI looper, a harmony engine and a playable screen, in the keyboard
