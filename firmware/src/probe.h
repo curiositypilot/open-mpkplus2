@@ -12,7 +12,7 @@
  * The way out is to unplug. It is never entered through a reset: a software reset lands in Akai's update mode.
  *
  * Stream, device to host: F0 7D 50 32 <type> <fields> F7, every field in 7-bit groups, most significant first.
- * ts = g_ticks, 20 us units, 5 groups.
+ * ts = g_ticks, 20 us units, 5 groups; for MATRIX it is the tick of the scan that saw the change.
  *   01 HELLO    ts(5) protocol(1) board(1: 1 Mini IV, 2 Plus II) rows(1) adc channels(1) mux positions(1)
  *               version major(1) minor(1) messages dropped(3) matrix events dropped(2)      once a second
  *   02 MATRIX   ts(5) row(1) bits(2) changed(2)          bits: 1 = closed, bit n = sense line n

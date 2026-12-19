@@ -118,6 +118,13 @@ test:
 	  test/app/*.c $(APP_SRCS) -o $(BUILD)/test_app -lm && $(BUILD)/test_app
 	$(CC) $(ARCH) -std=gnu11 -Wall -Wextra -Icore -fsyntax-only core/*.c
 
+# probe mode on the host: the real probe loop against a scripted board, its stream decoded by tools/plus2_probe.py
+test-probe:
+	@mkdir -p $(BUILD)
+	cc -O2 -std=gnu11 -Wall -Wextra -Wno-unused-parameter -Itest/app/fake -Isrc -Icore -DFW_VERSION_BCD=$(FW_BCD) -DBOARD_PLUS2 -DPROBE_MODE \
+	  test/probe/test_probe.c src/probe.c src/gfx.c -o $(BUILD)/test_probe -lm && $(BUILD)/test_probe $(BUILD)/probe_stream.bin
+	python3 -I ../tools/plus2_probe.py check-stream $(BUILD)/probe_stream.bin
+
 clean:
 	rm -rf $(BUILD)
 .PHONY: all test clean ui-host ui-anim

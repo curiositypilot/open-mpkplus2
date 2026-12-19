@@ -48,11 +48,12 @@ static uint8_t txq[TXQ]; static uint16_t tx_head, tx_tail; static uint32_t tx_dr
 static uint16_t tx_free(void) { return (uint16_t)((tx_tail + TXQ - tx_head - 1) % TXQ); }
 
 static uint8_t msg[128]; static int mk;
-static void m_begin(uint8_t type)
+static void m_begin_at(uint8_t type, uint32_t ticks)
 {
     mk = 0; msg[mk++] = 0xF0; msg[mk++] = 0x7D; msg[mk++] = PROBE_SYSEX_ID0; msg[mk++] = PROBE_SYSEX_ID1; msg[mk++] = type;
-    for (int g = 4; g >= 0; g--) msg[mk++] = (uint8_t)((g_ticks >> (7 * g)) & 0x7F);
+    for (int g = 4; g >= 0; g--) msg[mk++] = (uint8_t)((ticks >> (7 * g)) & 0x7F);
 }
+static void m_begin(uint8_t type) { m_begin_at(type, g_ticks); }
 static void m_put(uint32_t v, int groups) { for (int g = groups - 1; g >= 0; g--) msg[mk++] = (uint8_t)((v >> (7 * g)) & 0x7F); }
 static bool m_end(uint16_t keep_free)                       /* keep_free: room left for more important messages */
 {
@@ -167,7 +168,8 @@ void probe_run(bool usb_up)
         rx_poll();
         mx_event_t e;
         while (matrix_pop(&e)) {
-            m_begin(T_MATRIX); m_put(e.line, 1); m_put(e.bits, 2); m_put(e.changed, 2); m_end(0);
+            m_begin_at(T_MATRIX, e.ts); m_put(e.line, 1);   /* the scan's time, not the loop's */
+            m_put(e.bits, 2); m_put(e.changed, 2); m_end(0);
             for (int b = 0; b < 8; b++) if (e.changed >> b & 1)
                 last_mx = (typeof(last_mx)){ e.line, (uint8_t)b, (uint8_t)(e.bits >> b & 1), e.bits, true };
         }

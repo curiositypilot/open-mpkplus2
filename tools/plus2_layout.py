@@ -1,10 +1,8 @@
 #!/usr/bin/env python3
-# This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
-# distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/.
 """MPK mini Plus II (AD43) flash layout, with the stock-bootloader evidence for every number.
 
-Work in progress: this is the Plus II counterpart of the constants in mpk4_layout.py. It is NOT wired into
-mkimage.py / mpk4_flash.py yet, so no tool can build or send a Plus II image with it. What it does today:
+An independent check of the Plus II numbers the tools use (tools/mpk4_layout.py, board 'plus2'): it shares no code
+with mpk4_layout.py, so a slip in one shows up as a disagreement with the other.
 
     python3 -I tools/plus2_layout.py STOCK_IMAGE.bin
 

@@ -15,6 +15,11 @@ stock image (mpk4_layout.KNOWN_STOCK_IMAGE; its bootloader must also be a known 
 FILE may be the installer .pkg, its firmware member (FirmwareContent.pkg/Payload: gzip cpio), a cpio archive, or the
 stock .bin itself. The verified image is stored as mpk4_layout.cache_dir()/MPKminiIV_v1.41_stock.bin (~/.openmpk4,
 or $OPENMPK4_HOME), where mkimage, the flasher and the tests find it.
+
+MPK mini Plus II (this fork): `python3 tools/fetch_stock.py --board plus2 --from-file AD43_..._Y1-14_....bin`.
+The file is the .bin inside Akai's own MPK mini Plus II firmware updater (v1.14); there is no download path for it
+here, so --from-file is required. It is checked against the pinned sha256 the same way and stored as
+MPKminiPlusII_v1.14_stock.bin.
 """
 import argparse, gzip, hashlib, os, ssl, struct, subprocess, sys, tempfile, urllib.error, urllib.request, zlib
 import xml.etree.ElementTree as ET
@@ -177,7 +182,12 @@ def main():
     ap.add_argument('--from-file', metavar='FILE', help='installer .pkg, its firmware Payload, a cpio, or the stock .bin')
     ap.add_argument('--url', default=INSTALLER_URL, help='the installer to range-read (default: Akai\'s, see above)')
     ap.add_argument('--check', action='store_true', help='only report whether a verified stock image is present')
+    L.add_board_arg(ap)
     a = ap.parse_args()
+    L.use_board(a.board)
+    if a.board != 'mini4' and not a.check and not a.from_file:
+        sys.exit(f'FAILED: there is no download path for the {L.MODEL} image: take the .bin from Akai\'s own firmware '
+                 f'updater for it and pass it with --from-file')
     try:
         if a.check:
             found = L.find_stock()
