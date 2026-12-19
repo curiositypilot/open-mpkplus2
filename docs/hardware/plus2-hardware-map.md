@@ -1,6 +1,8 @@
 # MPK mini Plus II (model AD43) hardware map
 
 **Status: static analysis only. Nothing in this file has been checked on a real unit yet.**
+The firmware built from it boots in an emulator against a unit model made from this same file (`tools/fw_smoke.py
+--board plus2`); that checks the firmware against the map, not the map against the hardware.
 
 Derived from Akai's stock image `AD43_ICYH114M11_Y1-14_04dc.bin` (firmware 1.14, 256 KiB,
 sha256 `8a3ff428616123b1bef4dac12117d8b727485ae8936b075f7a87ba2a5014c8dc`), the same way upstream mapped the
@@ -40,27 +42,27 @@ Final GPIO configuration after init (hwtrace): `GPIOA.cfgr 0x00004FFF pull 0x000
 | PA2 | ADC IN2: knob wiper A, 8 knobs via mux | [H] | `0x08020382`, table `0x080307F8` |
 | PA3 | ADC IN3: knob wiper B, 8 knobs via mux | [H] | `0x08020382`, table `0x08030800` |
 | PA4 | ADC IN4: pitch wheel | [H] | slot `0x18`, calibration fn `0x0801B78C` |
-| PA5 | ADC IN5: mod wheel | [M] | slot `0x19` |
+| PA5 | ADC IN5: mod wheel | [H] pin, [M] role | analog mode with PA0–PA4 (`GPIOA.cfgr` = `0xFFF`, pin-setup helper `0x0801A3E2`); sixth conversion of the ADC sequence (`ADC1.osq3` = `0x0A418820`, written at `0x080270CA`); slot `0x19` |
 | PA6 | Sustain pedal input, pull-up | [H] pin, GUESS polarity | mask `0x40` at `0x0800D3B6`, `0x08011904` |
 | PA7 | GATE out, push-pull, high = gate on | [H] | set `0x0800F650`, clear `0x0801A7F8`, retrigger `0x0801A780` |
-| PA11, PA12 | USB FS | [M] | same as Mini IV |
+| PA11, PA12 | USB FS | [M] | the USB controller at `0x50000000` is set up from `0x08026A3E`; no GPIO mode or mux write for the two pins in the trace (they belong to the USB PHY), same as the Mini IV |
 | PB0–PB2 | analog mux address (bit 0–2) | [H] | fn `0x08020508` |
 | PB3, PB5 | SPI1 SCK / MOSI: LED shift-register chain | [H] | fn `0x080121F6` |
 | PB4 | LED chain latch (low during the frame) | [H] | `0x080121F6` |
 | PB6 | USART1 TX: MIDI DIN out, 31250 baud | [H] pin, [M] baud | init `0x08020840` |
 | PB7 | one directly driven LED | [H] | level table `0x200112AC`, fn `0x080121F6` |
-| PB8 | not configured (LED chain enable on the Mini IV) | [H] | `GPIOB.cfgr` bits 16–17 = 0 |
+| PB8 | not configured (LED chain enable on the Mini IV) | [H] | final `GPIOB.cfgr` = `0x99546995` (last write, helper `0x0801A3E2`): bits 16–17 = 0 |
 | PB9 | LED chain enable: pull-down, low at init, set high after 51 frames | [H] pin, [M] role | clear `0x08020646`, set `0x080121EA` |
-| PB10 | LCD backlight | [M] | SPI2 init stream identical to the Mini IV |
-| PB11 | LCD reset | [M] | same |
-| PB12 | LCD chip select | [M] | same |
+| PB10 | LCD backlight | [H] pin, [M] role | low at init `0x08020028`, high after the LCD init stream `0x08024F50` |
+| PB11 | LCD reset | [H] | pulse before the init stream: high `0x08024C0A`, low `0x08024C2A`, high again |
+| PB12 | LCD chip select | [H] | low before each of the 100 init bytes at `0x08024BC4`, high after each; idle high from `0x0801FFF4` |
 | PB13, PB15 | SPI2 SCK / MOSI: LCD | [H] | init `0x0801FFB8` |
-| PB14 | LCD D/C | [M] | same |
+| PB14 | LCD D/C | [H] | low for the 24 command bytes at `0x08024BA6`, high for the 76 data bytes at `0x08024BBE` |
 | PC0–PC7 | matrix sense (GPIOC IDR low byte), 0 = closed, no internal pull | [H] | read fn `0x0801A456` |
 | PC8, PC9 | encoder A/B, pull-ups | [H] pins, GUESS direction | fn `0x08021E40` |
 | PC10, PC12 | SPI3 SCK / MOSI (AF6): CV DAC | [H] | init `0x08020924` |
 | PC11 | DAC chip select (low for each 3-byte frame) | [H] | handler `0x0801A4A4` |
-| PC13, PC14, PC15 | matrix row address bit 0, 1, 2 | [H] | scan fn `0x0800D42A` |
+| PC13, PC14, PC15 | matrix row address bit 0, 1, 2 | [H] | scan fn `0x0800D42A`; row 11 selected at start-up at `0x08030322`–`0x0803033E` |
 | PD2 | matrix row address bit 3 | [H] | `0x0800D42A` |
 
 No MIDI in, no clock jacks: the guide's specification page lists USB-C, a 1/4" sustain input, three 3.5 mm CV/Gate
@@ -242,3 +244,6 @@ Each item is a GUESS above. Probe mode records what is needed to close it.
    5 RGB objects and LED objects 18–20 light.
 8. CV: DAC part, full-scale voltage, pitch trim, mod range. Needs a multimeter.
 9. Settings page bytes `0x2C–0x3B`.
+10. What the running app (stock or this firmware) answers to `C4` on the HID interface. The update-mode combo shows
+    the same USB ID as the app (`09E8:0003`, seen on a unit 2026-12-19), so the flasher tells the two apart by that
+    reply alone. Read it once in each state before the first flash; reading sends nothing that changes the unit.
