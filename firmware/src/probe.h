@@ -10,6 +10,8 @@
  *   - the SysEx F0 7D 50 32 7F F7 while the firmware runs (tools/plus2_probe.py enter)
  *   - a PROBE_ALWAYS build (`make BOARD=plus2 PROBE=always`): probe mode on every power-on, the first image to flash
  * The way out is to unplug. It is never entered through a reset: a software reset lands in Akai's update mode.
+ * Entered at power-on it runs before wdt_start(): no watchdog, so a hang stays on the screen instead of resetting in
+ * a loop. Entered by SysEx the watchdog already runs and the loop feeds it.
  *
  * Stream, device to host: F0 7D 50 32 <type> <fields> F7, every field in 7-bit groups, most significant first.
  * ts = g_ticks, 20 us units, 5 groups; for MATRIX it is the tick of the scan that saw the change.

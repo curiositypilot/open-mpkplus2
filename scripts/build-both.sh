@@ -6,7 +6,8 @@
 #                                                 (made with `sha256sum firmware/build/openmpk4*.bin` on upstream,
 #                                                 same compiler: proof that the board layer changed nothing there)
 #
-# Needs arm-none-eabi-gcc, make, a host cc and python3. Without Akai's stock images only the app packages are built
+# Needs arm-none-eabi-gcc, make, a host cc and python3; with the python module unicorn it also boots each image in an
+# emulator (tools/fw_smoke.py). Without Akai's stock images only the app packages are built
 # and the checks that need them are skipped (tools/fetch_stock.py; for the Plus II: --board plus2 --from-file).
 set -eu
 cd "$(dirname "$0")/.."
@@ -22,6 +23,14 @@ step "build: Plus II, probe image";    make -C firmware BOARD=plus2 PROBE=always
 step "host tests: Mini IV";            make -C firmware BOARD=mini4 test
 step "host tests: Plus II";            make -C firmware BOARD=plus2 test
 step "host test: probe mode";          make -C firmware BOARD=plus2 test-probe
+if python3 -I -c 'import unicorn' 2>/dev/null; then
+    # the built images run in an emulator against a model of each unit; every flash access is trapped (tools/fw_smoke.py)
+    step "emulated boot: Mini IV";             python3 -I tools/fw_smoke.py --board mini4
+    step "emulated boot: Plus II";             python3 -I tools/fw_smoke.py --board plus2
+    step "emulated boot: Plus II, probe image"; python3 -I tools/fw_smoke.py --board plus2 --probe
+else
+    step "emulated boot: skipped, the python module unicorn is not installed (pip install unicorn)"
+fi
 step "selftest: Mini IV";              python3 -I tools/selftest.py --board mini4
 step "selftest: Plus II";              python3 -I tools/selftest.py --board plus2
 step "selftest: probe tool";           python3 -I tools/plus2_probe.py selftest

@@ -37,6 +37,16 @@ is busy; blobs of every size round-trip and survive a reboot; a full store refus
 programmed after all data; power cuts at every flash operation of a write (exhaustive for a small blob, sampled for a
 two-sector one) and of a delete leave each slot holding exactly its old or its new blob, never a torn or an older one,
 and the store recovers.
+
+Boards: --board mini4 (default) or plus2 (MPK mini Plus II; firmware/build-plus2). The Plus II unit model follows
+docs/hardware/plus2-hardware-map.md: a 4-bit row address on PC13/PC14/PC15/PD2, sense lines PC0-7, its ADC slot and
+LED tables. The stock comparison then runs against Akai's Plus II image; the CV DAC pins, not ported yet, are listed
+one by one instead of compared. --board plus2 --probe takes the probe image (firmware/build-plus2-probe): the same
+layout, boot and interrupt checks, then a probe session instead of the app scenario and the storage tests (probe mode
+never reaches the storage code): the SysEx stream is decoded and must report a contact on each of the 13 rows, the
+update-mode combo's contacts, a pad voltage, the encoder and the pedal, without touching the flash controller.
+What this cannot show for the Plus II: that the hardware map itself is right. Both the firmware and this model come
+from it; only the unit can settle that (docs/plus2-tuning.md).
 """
 import argparse, os, random, re, struct, subprocess, sys, zlib
 
@@ -44,8 +54,37 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE); sys.path.insert(0, os.path.join(HERE, 're'))
 import mpk4_layout as L  # noqa: E402
 
-FW = os.path.normpath(os.path.join(HERE, '..', 'firmware', 'build'))
-DEFAULT_IMAGE = os.path.join(FW, 'openmpk4.bin')
+# the board is needed before the constants below: --board (or $OPENMPK_BOARD), default mini4; --probe: the Plus II
+# probe image (make BOARD=plus2 PROBE=always), which boots into probe mode instead of the app
+_pre = argparse.ArgumentParser(add_help=False); L.add_board_arg(_pre); _pre.add_argument('--probe', action='store_true')
+_pre = _pre.parse_known_args()[0]
+L.use_board(_pre.board)
+PROBE = _pre.probe
+if PROBE and L.BOARD != 'plus2': sys.exit('--probe needs --board plus2 (the probe image is a Plus II build)')
+# What the emulated unit looks like to the firmware, per board. mini4: docs/hardware/hardware-map.md; plus2:
+# docs/hardware/plus2-hardware-map.md (from Akai's stock image, not yet checked on a unit: this test proves the
+# firmware agrees with that map, not that the map is right).
+#   drive      matrix line selected now, from the GPIO output registers (-1 none)
+#   sense      bit of GPIOC.idt carrying sense line 0
+#   btn0       first button line; key_pos: key index -> matrix position (line >> 1) * 8 + bit
+#   pad_slot   pad -> ADC slot (slot >> 2 = channel, & 3 = mux position); led_play / led_rec: LED indices
+#   stock_tick the stock app's tick counter when hwtrace cannot find it by itself
+#   not_ported pins and registers the stock app sets up and this firmware leaves alone on purpose
+BOARD_HW = {
+    'mini4': dict(dir='build', sense=8, btn0=8, key_pos=lambda k: 27 - k, pad_slot=[3, 2, 4, 0, 1, 6, 5, 7],
+                  led_play=0x23, led_rec=0x22, stock_tick=None, not_ported_pins={}, not_ported_regs=()),
+    'plus2': dict(dir='build-plus2-probe' if PROBE else 'build-plus2', sense=0, btn0=10, key_pos=lambda k: k,
+                  pad_slot=[5, 6, 0, 2, 4, 3, 1, 7], led_play=0x3B, led_rec=0x3A, stock_tick=0x20011508,
+                  # the CV DAC's SPI3 (stock: PC10 clock, PC12 data) is not driven yet; its chip select PC11 is held
+                  # idle like stock, so the DAC ignores the two floating lines. value: (what this firmware sets, why)
+                  not_ported_pins={'PC10': (None, 'CV DAC clock, SPI3: CV is not ported yet'),
+                                   'PC12': (None, 'CV DAC data, SPI3: CV is not ported yet')},
+                  not_ported_regs=()),
+}
+HW = BOARD_HW[L.BOARD]
+FW_NAME = L.FW_NAME + ('-probe' if PROBE else '')
+FW = os.path.normpath(os.path.join(HERE, '..', 'firmware', HW['dir']))
+DEFAULT_IMAGE = os.path.join(FW, FW_NAME + '.bin')
 APP_LO, VALID_PKT = L.BASE + L.APP, L.BASE + (L.APP_VALID[0] & ~(L.PKT - 1))
 SRAM_LO, SRAM_HI = L.SRAM
 FLASH_CTRL = (0x40023C00, 0x40024000)   # AT32F402/405 FLASH register block
@@ -75,6 +114,7 @@ SAME_AS_STOCK = ['SPI1.ctrl1', 'SPI1.ctrl2', 'SPI2.ctrl1', 'SPI2.ctrl2', 'ADCCOM
                  'ADC1.osq1', 'ADC1.osq3', 'DMA1MUX_CHANNEL1.muxctrl', 'DMA1MUX_CHANNEL2.muxctrl',
                  'DMA1MUX_CHANNEL3.muxctrl', 'DMA1_CHANNEL1.paddr', 'DMA1_CHANNEL2.paddr', 'DMA1_CHANNEL3.paddr',
                  'USART1.ctrl1', 'PWC.ldoov', 'FLASH.psr']
+LOOP_FN = 'tud_task_ext' if PROBE else 'midi_poll_in'   # called once per pass of the loop the image ends up in
 FAILS = []
 L_FB = 160 * 80 * 2                     # the LCD framebuffer (board.c), borrowed for test data
 
@@ -118,7 +158,7 @@ def static_checks(img, stock, elf, sym):
     ebss, stack = sym['_ebss'], sym['_stack_size']
     check(f'.bss end {ebss:#x} + stack {stack:#x} below the top of SRAM', ebss + stack <= SRAM_HI)
     sp, *vec = struct.unpack_from('<120I', img, L.APP)
-    app_end = APP_LO + os.path.getsize(os.path.join(os.path.dirname(elf), 'openmpk4_app.bin'))
+    app_end = APP_LO + os.path.getsize(os.path.join(os.path.dirname(elf), FW_NAME + '_app.bin'))
     print(f'  (app {app_end - APP_LO} bytes = {(app_end - APP_LO) / 1024:.1f} KiB of its {(lo - APP_LO) / 1024:.0f} KiB; '
           f'storage {(hi - lo) // L.SECTOR} sectors = {(hi - lo) / 1024:.0f} KiB; RAM .bss end {sym["_ebss"]:#x}, '
           f'{(sym["_ebss"] - SRAM_LO + sym["_stack_size"]) / 1024:.1f} KiB with the stack of {(SRAM_HI - SRAM_LO) / 1024:.0f} KiB)')
@@ -137,9 +177,9 @@ def static_checks(img, stock, elf, sym):
     if stock is None:
         print('  skipped: no stock image (the layout outside the app is compared with it; tools/fetch_stock.py)')
         return app_end
-    check('0x00000-0x0BFFF identical to stock (bootloader + staged copy)', img[:L.APP] == stock[:L.APP])
-    check('app-valid packet 0x38FF0 identical to stock', img[o(VALID_PKT):o(VALID_PKT) + 16] == stock[o(VALID_PKT):o(VALID_PKT) + 16])
-    check('stock data pages 0x39000-0x3EFFF erased (0xFF)', set(img[o(DATA_LO):o(DATA_HI)]) == {0xFF})
+    check(f'0x00000-0x{L.APP - 1:05X} identical to stock (bootloader + staged copy)', img[:L.APP] == stock[:L.APP])
+    check(f'app-valid packet 0x{o(VALID_PKT):05X} identical to stock', img[o(VALID_PKT):o(VALID_PKT) + 16] == stock[o(VALID_PKT):o(VALID_PKT) + 16])
+    check(f'stock data pages 0x{o(DATA_LO):05X}-0x{o(DATA_HI) - 1:05X} erased (0xFF)', set(img[o(DATA_LO):o(DATA_HI)]) == {0xFF})
     check('settings pages identical to stock except version and checksum',
           img[L.PROTECTED[0]:L.VERSION[0]] == stock[L.PROTECTED[0]:L.VERSION[0]]
           and img[L.VERSION[1] + 1:L.CHECKSUM] == stock[L.VERSION[1] + 1:L.CHECKSUM])
@@ -156,7 +196,10 @@ def lcd_stream(tracer):
 def stock_trace(stock):
     """The stock v1.41 app's init, emulated the way tools/re/hwtrace.py does it for the hardware map."""
     import hwtrace
-    t = hwtrace.Tracer(stock, L.BASE + L.APP)
+    cls = hwtrace.Tracer
+    if HW['stock_tick']:                                # its SysTick handler's first RAM literal is not the counter
+        cls = type('StockTracer', (hwtrace.Tracer,), {'_find_tick': lambda self: HW['stock_tick']})
+    t = cls(stock, L.BASE + L.APP)
     t.run(30_000_000)
     return t
 
@@ -314,7 +357,11 @@ def emulate(img, stock, sym, size, app_end, loops, isr_calls):
                 return 0xFFFFFFFF
             if a4 == hw['gpio'].get('GPIOC.idt'):                # sense lines: low where a closed contact meets the
                 low = matrix_line()                              # drive line pulled low right now
-                v = 0xFFFF & ~sum(1 << (8 + b) for ln, b in hw['closed'] if ln == low)
+                v = 0xFFFF & ~sum(1 << (HW['sense'] + b) for ln, b in hw['closed'] if ln == low)
+                if 'enc' in hw: v = v & ~0x300 | hw['enc'] << 8  # Plus II: encoder A/B on PC8/PC9
+                return (v >> ((addr & 3) * 8)) & ((1 << (size * 8)) - 1)
+            if 'pedal' in hw and a4 == hw['gpio'].get('GPIOA.idt'):   # Plus II: sustain pedal on PA6
+                v = 0xFFFF & ~(1 << 6) | hw['pedal'] << 6
                 return (v >> ((addr & 3) * 8)) & ((1 << (size * 8)) - 1)
             if FLASH_CTRL[0] < a4 < FLASH_CTRL[1]:
                 v = flash.reg_read(a4 - FLASH_CTRL[0])
@@ -335,8 +382,10 @@ def emulate(img, stock, sym, size, app_end, loops, isr_calls):
                 for c in range(6): self.mu.mem_write(sym['adc_dma'] + 2 * c, struct.pack('<H', adc_input(c, mux)))
 
     def matrix_line():
-        """the matrix drive line pulled low now (PC0-PC7 = lines 0-7, PF6, PF7, PD2 = 8-10), -1 none"""
+        """the matrix line selected now, -1 none. Mini IV: the drive line pulled low (PC0-PC7 = lines 0-7, PF6, PF7,
+        PD2 = 8-10). Plus II: the 4-bit row address on PC13, PC14, PC15, PD2 (bit 0..3)."""
         odt = lambda p: t.regs.get(hw['gpio'][f'GPIO{p}.odt'], 0xFFFF)
+        if L.BOARD == 'plus2': return (odt('C') >> 13 & 7) | (odt('D') >> 2 & 1) << 3
         for ln, (p, b) in enumerate([('C', i) for i in range(8)] + [('F', 6), ('F', 7), ('D', 2)]):
             if not odt(p) >> b & 1: return ln
         return -1
@@ -355,7 +404,7 @@ def emulate(img, stock, sym, size, app_end, loops, isr_calls):
     t = Smoke(img, L.BASE + L.APP, mmio_callbacks=True, tick_size=4)   # g_ms: 32-bit, advances on every read
     mu = t.mu
     reg_addr = {v: k for k, v in t.names.regs.items()}
-    hw['gpio'] = {n: reg_addr[n] for n in ('GPIOB.odt', 'GPIOC.odt', 'GPIOD.odt', 'GPIOF.odt', 'GPIOC.idt',
+    hw['gpio'] = {n: reg_addr[n] for n in ('GPIOB.odt', 'GPIOC.odt', 'GPIOD.odt', 'GPIOF.odt', 'GPIOC.idt', 'GPIOA.idt',
                                            'DMA1_CHANNEL2.ctrl', 'DMA1.sts')}
     w0, w1 = flash.win
     mu.mem_unmap(w0, w1 - w0)
@@ -372,11 +421,13 @@ def emulate(img, stock, sym, size, app_end, loops, isr_calls):
     def on_code(uc, addr, size, user):
         if addr == sym['Fault_Handler']: fail('Fault_Handler entered')
         elif addr == sym['reset_c'] and seen['msp'] is None: seen['msp'] = uc.reg_read(UC_ARM_REG_SP)
-        elif addr == sym['midi_poll_in']:
+        elif addr == sym[LOOP_FN]:
             seen['loop'] += 1
             if seen['loop'] >= loops: uc.emu_stop()
         elif addr == sym['usb_init'] and seen['usb'] is None:   # the animation's state and the time as USB starts
             seen['usb'] = (*boot_state(uc, sym), struct.unpack('<I', uc.mem_read(sym['g_ms'], 4))[0], seen['loop'])
+        elif PROBE and addr == sym['probe_run']: seen['probe'] = seen.get('probe', 0) + 1
+        elif PROBE and addr == sym['app_init']: seen['app'] = True
 
     def on_flash_fetch(uc, addr, size, user):
         if flash.busy: fail(f'instruction fetched from flash at {addr:#x} while the flash is busy')
@@ -384,7 +435,8 @@ def emulate(img, stock, sym, size, app_end, loops, isr_calls):
     flash_outside = ((0, 0x100000), (L.BASE, w0), (w1, L.BASE + L.IMG_SIZE))
     for lo, hi in flash_outside:
         mu.hook_add(UC_HOOK_MEM_WRITE, on_flash_write, begin=lo, end=hi - 1)
-    for a in (sym['Fault_Handler'], sym['reset_c'], sym['midi_poll_in'], sym['usb_init']):
+    for a in {sym['Fault_Handler'], sym['reset_c'], sym[LOOP_FN], sym['usb_init']} | (
+            {sym['probe_run'], sym['app_init']} if PROBE else set()):
         mu.hook_add(UC_HOOK_CODE, on_code, begin=a, end=a)
 
     print('emulated boot (bootloader-style jump)')
@@ -399,47 +451,66 @@ def emulate(img, stock, sym, size, app_end, loops, isr_calls):
           seen['msp'] == struct.unpack_from('<I', img, L.APP)[0], f'SP at reset_c = {seen["msp"]}')
     vt = t.regs.get(VTOR, 0)
     table = img[L.APP:L.APP + 120 * 4]
-    check('VTOR points at the app vector table (a RAM copy identical to the one at 0x0800C000)',
+    check(f'VTOR points at the app vector table (a RAM copy identical to the one at 0x{APP_LO:08X})',
           vt == L.BASE + L.APP or (SRAM_LO <= vt < SRAM_HI and vt % 512 == 0 and bytes(mu.mem_read(vt, len(table))) == table),
           f'VTOR = {vt:#x}')
-    check(f'main loop reached and ran {loops} passes', seen['loop'] >= loops, f'{seen["loop"]} passes')
+    if PROBE:
+        check(f'boots straight into probe mode (probe_run entered, the app never started) and its loop ran {loops} passes',
+              seen.get('probe') == 1 and not seen.get('app') and seen['loop'] >= loops,
+              f'probe_run {seen.get("probe")}, app_init {seen.get("app")}, {seen["loop"]} passes')
+    else:
+        check(f'main loop reached and ran {loops} passes', seen['loop'] >= loops, f'{seen["loop"]} passes')
     check('no fault, reset request, flash operation or flash write during boot', not trap and flash.ops == 0,
           '; '.join(trap) or f'{flash.ops} flash operations')
     on, t0, now, passes_before = seen['usb'] or (False, 0, 0, -1)
-    check(f'USB starts during the boot animation ({now - t0} ms into its {UI_BOOT_MS}), before the main loop draws '
+    if PROBE: check('USB started by probe mode before its first pass', seen['usb'] is not None and passes_before == 0)
+    else: check(f'USB starts during the boot animation ({now - t0} ms into its {UI_BOOT_MS}), before the main loop draws '
           'any of it: the animation never delays USB or MIDI', on and now - t0 < UI_BOOT_MS and passes_before == 0,
           f'usb_init: animation {"on" if on else "off"}, {now - t0} ms in, after {passes_before} passes')
     wdt_div, wdt_rld = t.regs.get(WDT + 4), t.regs.get(WDT + 8)
-    if wdt_div is not None and wdt_rld is not None:
-        ticks = (wdt_rld + 1) * (4 << wdt_div)
-        fast, slow = ticks / LICK_HZ[1] * 1000, ticks / LICK_HZ[0] * 1000
-    check(f'watchdog started, timeout {fast:.0f}-{slow:.0f} ms (LICK 45-25 kHz): well above a sector erase '
-          f'({ERASE_MAX_MS} ms), short enough to recover quickly' if wdt_rld is not None else 'watchdog started',
-          wdt_rld is not None and fast >= 10 * ERASE_MAX_MS and slow <= 2000 and t.regs.get(WDT) == 0xCCCC,
-          f'div {wdt_div} reload {wdt_rld} last cmd {t.regs.get(WDT, 0):#x}')
+    if PROBE:
+        # probe mode entered at power-on runs before wdt_start (main.c): a hang stays on the screen instead of
+        # resetting in a loop, and unplugging is the way out (probe.h)
+        check('watchdog not started in probe mode entered at power-on (a hang stays visible; unplug to leave)',
+              wdt_rld is None and not any(rw == 'W' and ad == WDT and v == 0xCCCC for pc, rw, ad, nm, v in t.log),
+              f'div {wdt_div} reload {wdt_rld} last cmd {t.regs.get(WDT, 0):#x}')
+    else:
+        if wdt_div is not None and wdt_rld is not None:
+            ticks = (wdt_rld + 1) * (4 << wdt_div)
+            fast, slow = ticks / LICK_HZ[1] * 1000, ticks / LICK_HZ[0] * 1000
+        check(f'watchdog started, timeout {fast:.0f}-{slow:.0f} ms (LICK 45-25 kHz): well above a sector erase '
+              f'({ERASE_MAX_MS} ms), short enough to recover quickly' if wdt_rld is not None else 'watchdog started',
+              wdt_rld is not None and fast >= 10 * ERASE_MAX_MS and slow <= 2000 and t.regs.get(WDT) == 0xCCCC,
+              f'div {wdt_div} reload {wdt_rld} last cmd {t.regs.get(WDT, 0):#x}')
     if stock is None:
         print('  skipped: no stock image (GPIO, peripheral and LCD init are compared with the stock app\'s)')
     else:
         st = stock_trace(stock)
         pins = lambda tr: {r[0]: r[1:5] for r in tr.pin_table() if r[1] != 'in' or r[2] != '-'}
         mine, theirs = pins(t), pins(st)
-        diff = sorted(p for p in set(mine) | set(theirs) if mine.get(p) != theirs.get(p))
-        check(f'GPIO setup (mode, pull, type, mux) identical to the stock app on all {len(theirs)} pins it configures',
+        skip = HW['not_ported_pins']
+        diff = sorted(p for p in set(mine) | set(theirs) if mine.get(p) != theirs.get(p) and p not in skip)
+        check(f'GPIO setup (mode, pull, type, mux) identical to the stock app on all {len(set(theirs) - set(skip))} '
+              'pins it configures' + (f' ({len(skip)} more are not ported yet, below)' if skip else ''),
               not diff, ', '.join(f'{p}: ours {mine.get(p)} stock {theirs.get(p)}' for p in diff))
+        for p in sorted(skip):
+            ok = mine.get(p) == skip[p][0]
+            check(f'{p} ({skip[p][1]}): stock {theirs.get(p)}, here {mine.get(p)}', ok, f'expected {skip[p][0]}')
         inv = {v: k for k, v in t.names.regs.items()}
-        regdiff = [f'{n}: ours {t.regs.get(inv[n], 0):#x} stock {st.regs.get(inv[n], 0):#x}' for n in SAME_AS_STOCK
+        same = [n for n in SAME_AS_STOCK if n not in HW['not_ported_regs']]
+        regdiff = [f'{n}: ours {t.regs.get(inv[n], 0):#x} stock {st.regs.get(inv[n], 0):#x}' for n in same
                    if t.regs.get(inv[n], 0) != st.regs.get(inv[n], 0)]
-        check(f'peripheral setup identical to the stock app ({len(SAME_AS_STOCK)} registers: SPI, ADC, DMA routing, USART)',
+        check(f'peripheral setup identical to the stock app ({len(same)} registers: SPI, ADC, DMA routing, USART)',
               not regdiff, '; '.join(regdiff))
         ours = lcd_stream(t)
         ref = lcd_stream(st)
         check(f'LCD init: SPI2 bytes and D/C levels identical to the stock app ({len(ref)} bytes)', ours[:len(ref)] == ref,
               f'first difference at byte {next((i for i, (x, y) in enumerate(zip(ours, ref)) if x != y), min(len(ours), len(ref)))}')
 
-    def run(fn_addr, args=(), count=2_000_000):
+    def run(fn_addr, args=(), count=2_000_000, sp=SRAM_HI - 0x100):
         """Call a function the way an exception or the main loop would: fresh stack, returns to a sentinel."""
         for r, v in zip((UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R3), args): mu.reg_write(r, v)
-        mu.reg_write(UC_ARM_REG_SP, SRAM_HI - 0x100); mu.reg_write(UC_ARM_REG_LR, 0xFFFFFFFF)
+        mu.reg_write(UC_ARM_REG_SP, sp); mu.reg_write(UC_ARM_REG_LR, 0xFFFFFFFF)
         mu.reg_write(UC_ARM_REG_CPSR, 0x01000000)            # fresh xPSR (Thumb, no IT state)
         try:
             mu.emu_start(fn_addr | 1, 0xFFFFFFFE, count=count)
@@ -473,6 +544,9 @@ def emulate(img, stock, sym, size, app_end, loops, isr_calls):
     check('watchdog fed only while the 50 kHz tick advances (a dead tick or a stuck main loop both reset)',
           n1 - n0 <= 1 and n2 == n1 + 1, f'feeds {n0} {n1} {n2}')
     trap.clear()
+    if PROBE:
+        probe_scenario(sym, t, mu, run, flash, trap, hw, seen)
+        return
     app_scenario(sym, t, mu, run, flash, trap, hw)
     flash.mem[:] = bytes(img[flash.win[0] - L.BASE:flash.win[1] - L.BASE]); flash.reset(); flash.ops = 0; flash.log.clear()
     trap.clear()
@@ -482,6 +556,110 @@ def emulate(img, stock, sym, size, app_end, loops, isr_calls):
     for lo, hi in flash_outside:
         mu.hook_add(UC_HOOK_MEM_READ, on_flash_read, begin=lo, end=hi - 1)
     storage_tests(img, sym, size, flash, trap, run, mu, nvic)
+
+
+def probe_scenario(sym, t, mu, run, flash, trap, hw, seen):
+    """The probe image as the bring-up uses it: probe mode runs from a fresh boot, the 50 kHz tick scans the unit model
+    (hw) between passes of the probe loop, and the SysEx stream handed to TinyUSB is decoded. Checks: HELLO names the
+    Plus II geometry; a contact closed on each of the 13 rows comes out as a MATRIX message with that row and bit (the
+    4-bit row address and the sense lines, through the real scan); SHIFT + UNDO shows as row 11 bits 3 and 5, the
+    contacts Akai's bootloader reads for its update mode; a pad voltage, the encoder pins and the pedal pin are
+    reported; nothing in the session touches the flash controller or requests a reset."""
+    from unicorn import UC_HOOK_CODE, UcError
+    from unicorn.arm_const import UC_ARM_REG_R0, UC_ARM_REG_R2, UC_ARM_REG_R3, UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_SP
+    print('probe session (inputs through the matrix and ADC models, the SysEx stream decoded)')
+    usb, st = [], {'n': 0, 'stop': 3, 'skip': False}
+
+    def stream_write(uc, addr, size, user):                       # tud_midi_n_stream_write(itf, cable, buf, n)
+        buf, n = uc.reg_read(UC_ARM_REG_R2), uc.reg_read(UC_ARM_REG_R3)
+        usb.append(bytes(uc.mem_read(buf, n)))
+        uc.reg_write(UC_ARM_REG_R0, n); uc.reg_write(UC_ARM_REG_PC, uc.reg_read(UC_ARM_REG_LR))
+
+    def mounted(uc, addr, size, user):
+        uc.reg_write(UC_ARM_REG_R0, 1); uc.reg_write(UC_ARM_REG_PC, uc.reg_read(UC_ARM_REG_LR))
+
+    def on_pass(uc, addr, size, user):                            # top of a probe-loop pass: stop here between steps
+        if st['skip']: st['skip'] = False; return
+        st['n'] += 1
+        if st['n'] >= st['stop']: uc.emu_stop()
+    for name, fn in (('tud_midi_n_stream_write', stream_write), ('tud_midi_n_mounted', mounted), (LOOP_FN, on_pass)):
+        mu.hook_add(UC_HOOK_CODE, fn, begin=sym[name], end=sym[name])
+    hw['dma_done'] = True
+    hw['enc'], hw['pedal'] = 3, 1
+    ops0, regw0 = flash.ops, flash.reg_writes
+    seen['loop'] = -10**9                                         # the boot's pass counter must not stop this run
+
+    def go(start):
+        try:
+            mu.emu_start(start | 1, 0xFFFFFFFE, count=400_000_000)
+        except UcError as e:
+            trap.append(f'CPU fault: {e} at pc={mu.reg_read(UC_ARM_REG_PC):#x}')
+        if not trap and mu.reg_read(UC_ARM_REG_PC) & ~1 != sym[LOOP_FN]:
+            trap.append(f'probe loop stalled (pc={mu.reg_read(UC_ARM_REG_PC):#x})')
+
+    def step(ticks=80, passes=4):
+        """`ticks` 20 us ticks (the scan), as interrupts on the probe loop's stack, then `passes` passes of the loop"""
+        if trap: return
+        ctx, sp = mu.context_save(), mu.reg_read(UC_ARM_REG_SP)
+        for _ in range(ticks): run(sym['TMR3_GLOBAL_IRQHandler'], sp=(sp - 0x80) & ~7)
+        mu.context_restore(ctx)
+        st['skip'], st['stop'] = True, st['n'] + passes
+        go(mu.reg_read(UC_ARM_REG_PC))
+
+    def messages(since=0):
+        raw = b''.join(usb)
+        out = [m for m in raw.split(b'\xf7') if m]
+        bad = [m.hex() for m in out if m[:4] != b'\xf0\x7d\x50\x32' or any(b & 0x80 for b in m[1:])]
+        if bad: trap.append(f'malformed SysEx {bad[:3]}')
+        return [(m[4], m[5:10], m[10:]) for m in out if len(m) >= 10][since:]
+    num = lambda b: int.from_bytes(bytes(b), 'big') if False else sum(x << (7 * (len(b) - 1 - i)) for i, x in enumerate(b))
+
+    mu.reg_write(UC_ARM_REG_SP, SRAM_HI - 0x400); mu.reg_write(UC_ARM_REG_LR, 0xFFFFFFFF)
+    go(sym['main'])
+    step(); step()
+    hello = [f for ty, ts, f in messages() if ty == 1]
+    check('HELLO: protocol 1, board 2 (Plus II), 13 rows, 6 ADC channels, 8 mux positions',
+          hello and list(hello[0][:5]) == [1, 2, 13, 6, 8] and not trap, f'{[h.hex() for h in hello[:2]]}; ' + '; '.join(trap))
+    quiet = [(ty, f.hex()) for ty, ts, f in messages() if ty == 2]
+    check('nothing pressed: no MATRIX message', not quiet, quiet[:4])
+    bad = []
+    for row in range(13):
+        bit = (row * 3 + 1) % 8
+        for down in (True, False):
+            n0 = len(messages())
+            (hw['closed'].add if down else hw['closed'].discard)((row, bit))
+            step()
+            got = [(f[0], num(f[1:3]), num(f[3:5])) for ty, ts, f in messages(n0) if ty == 2]
+            if got != [(row, 1 << bit if down else 0, 1 << bit)]: bad.append((row, bit, down, got))
+    check('a contact closed and opened on each of the 13 rows: one MATRIX message each, with that row and that bit '
+          '(row address PC13/PC14/PC15/PD2, sense PC0-7)', not bad and not trap, f'{bad[:4]}; ' + '; '.join(trap))
+    n0 = len(messages())
+    hw['closed'] |= {(11, 3), (11, 5)}; step()
+    got = [(f[0], num(f[1:3])) for ty, ts, f in messages(n0) if ty == 2]
+    check('SHIFT + UNDO (the contacts the bootloader reads for update mode): row 11, bits 3 and 5',
+          got and got[-1] == (11, 0x28) and all(r == 11 for r, b in got), got)
+    hw['closed'].clear(); step()
+    n0 = len(messages())
+    s = HW['pad_slot'][0]
+    hw['adc'][(s >> 2, s & 3)] = 3000
+    for _ in range(4): step()
+    got = [(f[0], f[1], num(f[2:4])) for ty, ts, f in messages(n0) if ty == 3]
+    check(f'pad 1 pressed (ADC channel {s >> 2}, mux position {s & 3}, raw 3000): an ADC message with that channel, '
+          'position and value', (s >> 2, s & 3, 3000) in got, got[:6])
+    n0 = len(messages())
+    hw['enc'] = 1; step(); hw['enc'] = 0; step(); hw['enc'] = 2; step(); hw['enc'] = 3; step()
+    got = [(f[0], num(f[1:3])) for ty, ts, f in messages(n0) if ty == 4]
+    check('encoder turned one detent (PC8/PC9): its pin states are reported and the count moves by one',
+          [g[0] for g in got][:4] == [1, 0, 2, 3] and got[-1][1] in (1, 0x3FFF), got)
+    n0 = len(messages())
+    hw['pedal'] = 0; step()
+    got = [f[0] for ty, ts, f in messages(n0) if ty == 5]
+    check('sustain pedal pin pulled low (PA6): a PEDAL message with level 0', got == [0], got)
+    lcd = len(t.streams.get('SPI2', []))
+    check('the screen is driven (LCD bytes on SPI2)', lcd > 0, lcd)
+    check('probe session: no fault, no reset request, the flash controller never touched (no unlock, erase or program)',
+          not trap and flash.ops == ops0 and flash.reg_writes == regw0,
+          '; '.join(trap) or f'{flash.ops - ops0} operations, {flash.reg_writes - regw0} register writes')
 
 
 def app_scenario(sym, t, mu, run, flash, trap, hw):
@@ -511,7 +689,7 @@ def app_scenario(sym, t, mu, run, flash, trap, hw):
     max_events = int(re.search(r'#define LOOP_MAX_EVENTS\s+(\d+)', core).group(1))
     looper_n = lambda: struct.unpack('<H', mu.mem_read(sym['L'] + 8 * max_events, 2))[0]   # looper_t.n follows ev[]
     led = lambda bit: mu.mem_read(sym['led_level'] + bit, 1)[0]
-    LED_PLAY, LED_REC = 0x23, 0x22                                 # hardware map section 6
+    LED_PLAY, LED_REC = HW['led_play'], HW['led_rec']              # hardware map section 6
     din_mark = [0]
 
     def din():                                                     # bytes the tick wrote to USART1 since the mark
@@ -527,17 +705,17 @@ def app_scenario(sym, t, mu, run, flash, trap, hw):
             if trap: return
 
     def key(k, down):                                              # both contacts, first (even) line first
-        kk = 27 - k
+        kk = HW['key_pos'](k)
         for odd in (0, 1):
             c = ((kk // 8) * 2 + odd, kk % 8)
             (hw['closed'].add if down else hw['closed'].discard)(c)
             passes(1, 12)
 
     def button(b):
-        c = (8 + b // 8, b % 8)
+        c = (HW['btn0'] + b // 8, b % 8)
         hw['closed'].add(c); passes(3); hw['closed'].discard(c); passes(2)
 
-    PAD_SLOT = [3, 2, 4, 0, 1, 6, 5, 7]                            # board.c / hardware map section 4
+    PAD_SLOT = HW['pad_slot']                                      # board.c / hardware map section 4
 
     def pad(p, down):
         s = PAD_SLOT[p]
@@ -585,6 +763,16 @@ def app_scenario(sym, t, mu, run, flash, trap, hw):
     u0 = len(usb); key(12, False); passes(2)
     check('key released: note-off on channel 1', [m[:2] for m in notes(u0, 0x80)] == [b'\x80\x3c'],
           f'{[m.hex() for m in usb[u0:]]}')
+    if L.BOARD == 'plus2':                                         # the 37-key bed end to end: rows 0-9 of the matrix
+        u0 = len(usb)
+        for k in range(37): key(k, True); key(k, False)
+        passes(2)
+        on, off = [m[1] for m in notes(u0, 0x90)], [m[1] for m in notes(u0, 0x80)]
+        check(f'all 37 keys, lowest to highest: 37 notes on channel 1, each higher than the one before '
+              f'({on[0] if on else "-"} to {on[-1] if on else "-"}), the 13th is 60, every note ended (the default key map '
+              'plays scale steps, so these are not the chromatic 48-84 of a stock unit: the host tests check those)',
+              len(on) == 37 and all(a < b for a, b in zip(on, on[1:])) and on[12] == 60 and off == on and not trap,
+              f'on {on} off {off}; ' + '; '.join(trap))
     button(10)                                                     # +: the next track
     u0 = len(usb); key(12, True); key(12, False); passes(2)
     check('+ then key: the note goes to track 2 on channel 2', len(notes(u0, 0x91)) == 1 and len(notes(u0, 0x81)) == 1,
@@ -854,8 +1042,10 @@ def storage_tests(img, sym, size, flash, trap, run, mu, nvic):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    L.add_board_arg(ap)
+    ap.add_argument('--probe', action='store_true', help='the Plus II probe image (make BOARD=plus2 PROBE=always)')
     ap.add_argument('image', nargs='?', default=DEFAULT_IMAGE)
-    ap.add_argument('--elf', default=os.path.join(FW, 'openmpk4.elf'))
+    ap.add_argument('--elf', default=os.path.join(FW, FW_NAME + '.elf'))
     ap.add_argument('--loops', type=int, default=200)
     ap.add_argument('--isr-calls', type=int, default=2000)
     a = ap.parse_args()
@@ -865,7 +1055,7 @@ def main():
         sys.exit(f'FAIL {e}')
     stock = found[1] if found else None
     if stock is None and a.image == DEFAULT_IMAGE and not os.path.exists(a.image):
-        app = open(os.path.join(os.path.dirname(a.elf), 'openmpk4_app.bin'), 'rb').read()
+        app = open(os.path.join(os.path.dirname(a.elf), FW_NAME + '_app.bin'), 'rb').read()
         img = bytearray(b'\xff' * L.IMG_SIZE); img[L.APP:L.APP + len(app)] = app; img = bytes(img)
     else:
         img = open(a.image, 'rb').read()

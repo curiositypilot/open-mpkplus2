@@ -41,6 +41,6 @@ Every number, and the bootloader instruction that proves it, is in `tools/mpk4_l
 | `mpk4_flash.py` | dry run by default; `--write` flashes through Akai's bootloader; `flash stock` goes back |
 | `mpk4_backup.py` | saves the stock firmware's programs over SysEx before you flash |
 | `selftest.py`, `test_fetch_stock.py` | offline tests of the gates, images, flash plan and the stock fetch |
-| `fw_smoke.py` | boots the built image in an emulator and checks flash safety (needs `unicorn`) |
+| `fw_smoke.py` | boots the built image in an emulator and checks flash safety (needs `unicorn`); `--board plus2` for the Plus II image, `--board plus2 --probe` for its probe image |
 | `mpk4_inputs.py`, `mpk4_clock.py`, `mpk4_notecheck.py` | listeners for the hardware test page, the clock and note output |
 | `re/` | the static analysis tools the hardware map was made with |

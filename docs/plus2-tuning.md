@@ -5,6 +5,9 @@ here.
 
 **Status: built and tested on a computer only. Nothing in this port has run on a Plus II yet.** The pin map comes from
 reading Akai's stock 1.14 image (`docs/hardware/plus2-hardware-map.md`); every entry marked GUESS there is unproven.
+Both Plus II images do boot in an emulator (`tools/fw_smoke.py --board plus2`, and `--probe` for the probe image)
+against a model of the unit built from that same map, with every flash access trapped. That shows the firmware does
+what the map says and writes nowhere outside its own storage. It cannot show that the map is right.
 Two things were checked by hand on a real unit running stock 1.14 (2026-12-19): the recovery combo below, and the
 notes the keys and pads send.
 
@@ -63,7 +66,8 @@ Do these in order. Stop at the first step that does not give the result written 
    ```
    scripts/build-both.sh
    ```
-   It must end with `ALL DONE`.
+   It must end with `ALL DONE`. With `pip install unicorn` it also boots each image in an emulator; do that before a
+   first flash, and check that the three `emulated boot` steps are in the output and not skipped.
 4. **Dry run.** Prints the write plan, sends nothing:
    ```
    python3 tools/mpk4_flash.py --board plus2 flash stock
@@ -105,6 +109,9 @@ Replug. What to expect, and what each outcome means:
 | Port appears, screen dark or garbled | USB is right, the screen pins or its init are not | section 4 still works: the data comes over USB |
 | "Upgrade" screen | the image crashed and reset into the bootloader | flash stock, report what `probe` prints |
 | Nothing: no screen, no port | the image hangs before USB | SHIFT + UNDO, flash stock |
+
+The probe image runs without the watchdog, so a hang shows as a frozen screen or a silent port and not as a reset
+loop. Unplug to leave, as always.
 
 All LEDs should stay off in probe mode until you light one from the computer. If they are all lit instead, the
 LED polarity guess is wrong: harmless, write it down.
