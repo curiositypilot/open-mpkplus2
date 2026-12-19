@@ -138,8 +138,8 @@ make test                     # host tests of the music core and the app on a fa
 cd .. && python3 tools/selftest.py && python3 tools/test_fetch_stock.py
 ```
 
-The app package holds only OPEN MPK4 code plus its version and storage range; the flasher assembles the full image
-from it and your stock image, with every safety gate.
+The app package holds only OPEN MPK4 code plus its version, storage range and which board it was linked for; the flasher
+assembles the full image from it and your stock image, and refuses a package built for the other board.
 
 ## Docs
 

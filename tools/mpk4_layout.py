@@ -128,6 +128,11 @@ def validate(img, allow_layout=None):
         errs.append(f'app initial SP {sp:#x} outside SRAM')
     if not (rv & 1 and BASE + APP + 0x40 <= (rv & ~1) < BASE + APP_VALID[0]):
         errs.append(f'app reset vector {rv:#x} is not a Thumb address inside the app region')
+    elif not reset_loads_table_sp(img):
+        # the range above is wider than the 0x1000 between the two boards' link addresses, so a Plus II app
+        # placed at the Mini IV link (or the reverse) still falls inside it. The handler has to match the table.
+        errs.append(f'app reset vector {rv:#x} does not load the vector table\'s stack '
+                    f'(linked for a different address than {BASE + APP:#x})')
     if struct.unpack_from('>H', img, CHECKSUM)[0] != sum16(img[:CHECKSUM]):
         errs.append('trailer checksum (BE sum16 of 0x00000-0x3FFFD) mismatch')
     return errs
@@ -233,33 +238,105 @@ def require_stock(path=None):
 
 
 # ------------------------------------------------------------------ app package: an app binary that carries what
-# mkimage needs (version, storage region), so a build can be published without any Akai bytes and assembled into a full
-# image on the user's computer from their own stock image. Layout: app bytes, then a footer (little-endian):
-#   magic 12 | format 1 | version major, minor 2 | reserved 1 | app length 4 | storage lo, hi 4+4 (image offsets) |
-#   sha256 of the app bytes 32
+# mkimage needs (version, storage region, which board it was linked for), so a build can be published without any Akai
+# bytes and assembled into a full image on the user's computer from their own stock image. Layout: app bytes, then a
+# footer (little-endian).
+#   format 1 (60 bytes, the Mini IV package, byte-identical to upstream): magic 12 | format 1 | version major, minor |
+#     reserved 0 | app length 4 | storage lo, hi 4+4 (image offsets) | sha256 of the app bytes 32.
+#     A format-1 footer is the Mini IV package: pid 0x005D, linked at 0x0800C000. The reserved byte stays 0.
+#   format 2 (68 bytes, any other board): the same fields, then pid 2 | link base 4 | pad 2, then the sha256.
+#     unpack_app refuses a footer whose pid or link base is not the board selected now.
 PKG_MAGIC = b'OPENMPK4APP\x00'
 PKG_FORMAT = 1
+PKG_FORMAT_V2 = 2
 PKG_FOOTER = struct.Struct('<12sBBBBIII32s')
+PKG_FOOTER_V2 = struct.Struct('<12sBBBBIIIHIH32s')   # + pid, link base, pad
+
+
+def reset_loads_table_sp(img, app_off=None):
+    """True when the handler at the reset vector loads the vector table's initial SP into MSP.
+
+    Akai's stock app and this firmware both do that in the first handful of instructions (the bootloader jumps to the
+    reset vector without reloading MSP). An app linked 0x1000 off — the other board's link address — still has a Thumb
+    reset vector inside the wide app range, but it points at other code, which fails this.
+    """
+    app_off = APP if app_off is None else app_off
+    if app_off < 0 or app_off + 8 > len(img): return False
+    sp, rv = struct.unpack_from('<II', img, app_off)
+    if not rv & 1: return False
+    off = (rv & ~1) - BASE
+    if not 0 <= off <= len(img) - 16: return False
+    for i in range(0, 10, 2):
+        hw = struct.unpack_from('<H', img, off + i)[0]
+        if (hw >> 8) != 0x48: continue                 # Thumb ldr r0, [pc, #imm8]
+        lit = ((off + i + 4) & ~3) + (hw & 0xFF) * 4
+        if not 0 <= lit <= len(img) - 4: continue
+        if struct.unpack_from('<I', img, lit)[0] != sp: continue
+        if b'\x80\xf3\x08\x88' in img[off + i + 2:off + i + 10]: return True   # msr msp, r0
+    return False
+
+
+def _footer(data):
+    """(footer size, format byte) if a package magic is at the end, else None. An unknown format is still reported."""
+    if (len(data) > PKG_FOOTER_V2.size and data[-PKG_FOOTER_V2.size:][:len(PKG_MAGIC)] == PKG_MAGIC
+            and data[-PKG_FOOTER_V2.size + len(PKG_MAGIC)] != PKG_FORMAT):
+        return PKG_FOOTER_V2.size, data[-PKG_FOOTER_V2.size + len(PKG_MAGIC)]
+    if len(data) > PKG_FOOTER.size and data[-PKG_FOOTER.size:][:len(PKG_MAGIC)] == PKG_MAGIC:
+        return PKG_FOOTER.size, data[-PKG_FOOTER.size + len(PKG_MAGIC)]
+    return None
 
 
 def is_app_package(data):
-    return len(data) > PKG_FOOTER.size and data[-PKG_FOOTER.size:][:len(PKG_MAGIC)] == PKG_MAGIC
+    return _footer(data) is not None
+
+
+def footer_len(data):
+    """Byte length of the footer on an app package."""
+    found = _footer(data)
+    if found is None: raise ValueError('not an OPEN MPK4 app package (footer magic missing)')
+    return found[0]
+
+
+def _legacy_identity():
+    """Format 1 is the upstream Mini IV package, whichever board is selected now."""
+    b = BOARDS['mini4']
+    return b['PID'], BASE + b['APP']
 
 
 def pack_app(app, version, storage):
-    """App package bytes for `app` (the linked binary), BCD (major, minor) and the storage region (lo, hi offsets)."""
-    return bytes(app) + PKG_FOOTER.pack(PKG_MAGIC, PKG_FORMAT, version[0], version[1], 0, len(app), storage[0],
-                                        storage[1], hashlib.sha256(app).digest())
+    """App package bytes for `app` (the linked binary), BCD (major, minor) and the storage region (lo, hi offsets).
+
+    Mini IV stays format 1 with the reserved byte 0, so its package bytes match upstream. Every other board is format 2
+    and records its USB PID and link base; unpack_app refuses the package on a different board.
+    """
+    digest = hashlib.sha256(app).digest()
+    if BOARD == 'mini4':
+        return bytes(app) + PKG_FOOTER.pack(PKG_MAGIC, PKG_FORMAT, version[0], version[1], 0, len(app), storage[0],
+                                            storage[1], digest)
+    return bytes(app) + PKG_FOOTER_V2.pack(PKG_MAGIC, PKG_FORMAT_V2, version[0], version[1], 0, len(app), storage[0],
+                                           storage[1], PID, BASE + APP, 0, digest)
 
 
 def unpack_app(data):
-    """(app, (major, minor), (lo, hi)) from an app package; ValueError if it is not one or it is damaged."""
-    if not is_app_package(data): raise ValueError('not an OPEN MPK4 app package (footer magic missing)')
-    magic, fmt, vmaj, vmin, _, n, lo, hi, digest = PKG_FOOTER.unpack(data[-PKG_FOOTER.size:])
-    if fmt != PKG_FORMAT: raise ValueError(f'app package format {fmt} is not supported (this tool reads {PKG_FORMAT})')
-    app = data[:-PKG_FOOTER.size]
+    """(app, (major, minor), (lo, hi)) from an app package; ValueError if it is not one, it is damaged, or it was
+    linked for a different board than the one selected now."""
+    found = _footer(data)
+    if found is None: raise ValueError('not an OPEN MPK4 app package (footer magic missing)')
+    size, fmt = found
+    if fmt == PKG_FORMAT:
+        magic, fmt, vmaj, vmin, reserved, n, lo, hi, digest = PKG_FOOTER.unpack(data[-size:])
+        if reserved != 0: raise ValueError(f'app package format 1 reserved byte is {reserved:#x}, not 0')
+        pid, link = _legacy_identity()
+    elif fmt == PKG_FORMAT_V2:
+        magic, fmt, vmaj, vmin, _, n, lo, hi, pid, link, _, digest = PKG_FOOTER_V2.unpack(data[-size:])
+    else:
+        raise ValueError(f'app package format {fmt} is not supported (this tool reads {PKG_FORMAT} and {PKG_FORMAT_V2})')
+    app = data[:-size]
     if len(app) != n: raise ValueError(f'app package truncated or padded: {len(app)} app bytes, footer says {n}')
     if hashlib.sha256(app).digest() != digest: raise ValueError('app package damaged: sha256 of the app does not match')
+    if pid != PID or link != BASE + APP:
+        raise ValueError(f'app package is for pid {pid:#06x} linked at {link:#010x}, not this board '
+                         f'({BOARD}, pid {PID:#06x} linked at {BASE + APP:#010x})')
     return app, (vmaj, vmin), (lo, hi)
 
 

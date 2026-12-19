@@ -55,9 +55,17 @@ def refused(img, needle, **kw):
 
 
 def synthetic_app(size=0x4000, sp=0x20010000):
-    """A vector table plus filler shaped like a real app linked at 0x0800C000 (content never executes)."""
+    """A vector table plus filler shaped like a real app linked at this board's APP (content never executes).
+
+    The reset stub loads the table's SP into MSP, which is what validate() requires: a 0x1000 link shift points the
+    vector at the NOP filler instead, and is refused.
+    """
     app = bytearray(b'\x00\xbf' * (size // 2))          # Thumb NOPs
     struct.pack_into('<II', app, 0, sp, L.BASE + L.APP + 0x200 | 1)
+    if size >= 0x210:
+        # ldr r0, [pc, #8]; msr msp, r0; the literal at +0xC is the table SP
+        struct.pack_into('<HHH', app, 0x200, 0x4802, 0xF380, 0x8808)
+        struct.pack_into('<I', app, 0x20C, sp)
     return bytes(app)
 
 
@@ -121,6 +129,12 @@ def stock_checks(stock):
             mkimage.build(stock, app, ver); check(name + ' refused', False, 'was accepted')
         except ValueError:
             check(name + ' refused', True)
+    shifted = bytearray(synthetic_app())
+    struct.pack_into('<I', shifted, 4, struct.unpack_from('<I', shifted, 4)[0] + 0x1000)
+    try:
+        mkimage.build(stock, bytes(shifted), (2, 0)); check('a 0x1000 link shift refused', False, 'was accepted')
+    except ValueError as e:
+        check('a 0x1000 link shift refused', 'different address' in str(e), str(e))
     try:
         mkimage.build(stock, synthetic_app(size=L.FW_STORAGE[0] - L.APP + 16), (2, 0), storage=L.FW_STORAGE)
         check('app reaching into the storage refused', False, 'was accepted')
@@ -152,14 +166,29 @@ def app_package_checks(stock):
     pkg = L.pack_app(app, ver, storage)
     check('package round-trips', L.is_app_package(pkg) and L.unpack_app(pkg) == (app, ver, storage))
     check('a plain app binary is not taken for a package', not L.is_app_package(app))
+    fs = L.footer_len(pkg)
     for name, bad, needle in [
         ('a damaged app byte', bytes([pkg[0x40] ^ 1]).join([pkg[:0x40], pkg[0x41:]]), 'sha256'),
-        ('a truncated app', pkg[:0x100] + pkg[-L.PKG_FOOTER.size:], 'truncated'),
-        ('an unknown format', pkg[:-L.PKG_FOOTER.size + 12] + b'\x09' + pkg[-L.PKG_FOOTER.size + 13:], 'format')]:
+        ('a truncated app', pkg[:0x100] + pkg[-fs:], 'truncated'),
+        ('an unknown format', pkg[:-fs + 12] + b'\x09' + pkg[-fs + 13:], 'format')]:
         try:
             L.unpack_app(bad); check(f'package with {name} refused', False, 'was accepted')
         except ValueError as e:
             check(f'package with {name} refused', needle in str(e), e)
+    me, other = L.BOARD, 'plus2' if L.BOARD == 'mini4' else 'mini4'
+    L.use_board(other)
+    try:
+        foreign = L.pack_app(app, ver, L.FW_STORAGE)
+        try:
+            L.unpack_app(pkg); check(f'{me} package refused by {other}', False, 'was accepted')
+        except ValueError as e:
+            check(f'{me} package refused by {other}', 'not this board' in str(e), str(e))
+    finally:
+        L.use_board(me)
+    try:
+        L.unpack_app(foreign); check(f'{other} package refused by {me}', False, 'was accepted')
+    except ValueError as e:
+        check(f'{other} package refused by {me}', 'not this board' in str(e), str(e))
     if stock is None:
         print('  skipped: no stock image (assembling a package into a full image)')
         return
@@ -167,6 +196,19 @@ def app_package_checks(stock):
     check('flasher assembles a package into the image mkimage builds from the same app',
           mpk4_flash.load_image_bytes(pkg, stock) == img)
     check('flasher takes "stock" as the stock image itself', mpk4_flash.load_image_bytes(None, stock) == stock)
+    try:
+        mpk4_flash.load_image_bytes(foreign, stock)
+        check(f'flasher refuses a {other} package', False, 'was accepted')
+    except SystemExit as e:
+        check(f'flasher refuses a {other} package', 'not this board' in str(e.code), str(e.code))
+    bad = bytearray(img)
+    struct.pack_into('<I', bad, L.APP + 4, struct.unpack_from('<I', bad, L.APP + 4)[0] + 0x1000)
+    bad[L.CHECKSUM:] = struct.pack('>H', L.sum16(bad[:L.CHECKSUM]))
+    try:
+        mpk4_flash.load_image_bytes(bytes(bad), stock)
+        check('flasher refuses a full image linked 0x1000 off', False, 'was accepted')
+    except SystemExit as e:
+        check('flasher refuses a full image linked 0x1000 off', 'different address' in str(e.code), str(e.code))
 
 
 class FakeHid:
