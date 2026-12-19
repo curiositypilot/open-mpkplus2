@@ -1143,6 +1143,37 @@ static void notes_whole(const char *name)
 }
 
 /* each test on a fresh unit: its own process, so all RAM starts as at power-up */
+/* ------------------------------------------------------------------ the note map against the stock firmware
+ * Reference: a capture from a stock MPK mini Plus II (firmware 1.14, preset USER1): the 37 keys send notes 48-84 on
+ * channel 1, low to high, and the 8 pads of bank A send notes 36-43 on channel 10. This firmware must put the same
+ * notes on the same keys and pads at octave 0 with KEY MAP set to CHROMATIC and the pads in NOTES mode (out of the
+ * box the keys follow the scale, upstream's choice, so the default key map is printed, not checked); the Mini IV's
+ * 25 keys are the lower 25 of them. The pad channel is the track's here, by design, so only the pad notes are compared. */
+static void t_stock_note_map(void)
+{
+    h_boot(true);
+    bool dflt_chromatic = TH.keymap == KEYMAP_CHROMATIC;
+    TH.keymap = KEYMAP_CHROMATIC;
+    S.play.pad_mode = PADS_NOTES;
+    uint8_t n[4];
+    for (int k = 0; k < N_KEYS; k++) {
+        int n0 = nmlog;
+        tap_key(k, 20); h_run(20);
+        CHECK(notes_since(n0, n, 4) == 1 && n[0] == 48 + k);
+        for (int i = n0; i < nmlog; i++) if (MLOG[i].out == OUT_USB_ && is_on(&MLOG[i])) CHECK((MLOG[i].b[0] & 0x0F) == 0);
+    }
+    CHECK(48 + N_KEYS - 1 == (N_KEYS == 37 ? 84 : 72));
+    int pad_ch = -1;
+    for (int p = 0; p < N_PADS; p++) {
+        int n0 = nmlog;
+        h_pad(p, true); h_run(20); h_pad(p, false); h_run(20);
+        CHECK(notes_since(n0, n, 4) == 1 && n[0] == 36 + p);
+        for (int i = n0; i < nmlog; i++) if (MLOG[i].out == OUT_USB_ && is_on(&MLOG[i])) pad_ch = (MLOG[i].b[0] & 0x0F) + 1;
+    }
+    printf("  note map (KEY MAP CHROMATIC; the default key map %s): %d keys send notes 48-%d on channel 1, %d pads send notes 36-%d on channel %d\n",
+           dflt_chromatic ? "is chromatic" : "follows the scale", N_KEYS, 48 + N_KEYS - 1, N_PADS, 36 + N_PADS - 1, pad_ch);
+}
+
 static void run(const char *name, void (*t)(void))
 {
     fflush(stdout);
@@ -1471,6 +1502,7 @@ int main(void)
     RUN(t_wheel_track);
     RUN(t_track_sound);
     RUN(t_debug_stream);
+    RUN(t_stock_note_map);
     RUN(t_latch);
     for (live_param = 0; live_param < sizeof PARAM / sizeof PARAM[0]; live_param++) run(PARAM[live_param].name, t_live_setting);
     RUN(t_live_arp);

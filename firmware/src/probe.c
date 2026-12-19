@@ -23,13 +23,13 @@ static bool requested;
 void probe_request(void) { requested = true; }
 bool probe_requested(void) { return requested; }
 
+#ifdef PROBE_ALWAYS
+bool probe_wanted(void) { return true; }
+#else
 static void wait_ms(uint32_t ms) { uint32_t t0 = g_ms; while (g_ms - t0 < ms) wdt_feed(); }
 
 bool probe_wanted(void)
 {
-#ifdef PROBE_ALWAYS
-    return true;
-#else
     /* a full matrix scan takes well under a millisecond: three looks, 20 ms apart, must all see something closed */
     wait_ms(40);
     for (int pass = 0; pass < 3; pass++) {
@@ -39,8 +39,8 @@ bool probe_wanted(void)
         wait_ms(20);
     }
     return true;
-#endif
 }
+#endif
 
 /* ---------------- output: whole messages into a ring, the ring into the MIDI endpoint as it takes them */
 #define TXQ 4096

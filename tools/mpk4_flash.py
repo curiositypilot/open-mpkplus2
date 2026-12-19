@@ -13,6 +13,11 @@ Update mode: unplug, hold SHIFT + UNDO, plug USB in (screen shows "Upgrade"), or
 F0 47 00 5D 74 00 00 F7 to the running stock firmware (it resets into the bootloader).
 Protocol, safety analysis and the rules applied here: docs/hardware/update-protocol.md.
 Port of the OPENMPK3 mpk_flash.py; layout and gates live in mpk4_layout.py.
+
+MPK mini Plus II (this fork): add --board plus2 before the command (or set OPENMPK_BOARD=plus2). Then the device must
+be 09E8:0003, the image must carry the Plus II bootloader and layout, and the SysEx is F0 47 00 03 74 00 00 F7.
+The Plus II keeps the same USB ID in update mode as in normal use, so the mode is decided by the C4 reply alone
+(F4 = bootloader), never by the USB ID. Bring-up and recovery: docs/plus2-tuning.md.
 """
 import argparse, hashlib, os, sys, time
 
@@ -53,17 +58,23 @@ def describe_plan(img):
 
 
 def select_hid(devices):
-    """Pick the vendor HID interface of an MPK mini IV from hid.enumerate() output; refuse anything else."""
+    """Pick the vendor HID interface of the selected board's unit from hid.enumerate() output; refuse anything else."""
     akai = [d for d in devices if d.get('vendor_id') == L.VID]
     ours = [d for d in akai if d.get('product_id') == L.PID]
     if not ours:
         other = sorted({f"{d.get('product_id'):04x}" for d in akai})
-        sys.exit(f'REFUSED: no MPK mini IV (PID {L.PID:04x}) found' +
+        sys.exit(f'REFUSED: no {L.MODEL} (PID {L.PID:04x}) found' +
                  (f'; other Akai devices present (PID {", ".join(other)}) are not supported' if other else ''))
     hid_if = [d for d in ours if d.get('usage_page') == 0xFFA0 or d.get('interface_number') == 0]
-    if not hid_if: sys.exit('REFUSED: MPK mini IV found but not its vendor HID interface (usage page 0xFFA0)')
+    if not hid_if: sys.exit(f'REFUSED: {L.MODEL} found but not its vendor HID interface (usage page 0xFFA0)')
+    if L.BOARD != 'mini4':
+        # PID 0003 is a low number another Akai product could share: the USB product name must agree when the
+        # host reports one (stock app and bootloader say "MPK mini Plus II", this firmware "OPEN MPK P2")
+        odd = sorted({d['product_string'] for d in hid_if
+                      if d.get('product_string') and not any(p in d['product_string'] for p in L.PRODUCT_NAMES)})
+        if odd: sys.exit(f'REFUSED: the PID {L.PID:04x} device is named {odd}, not a {L.MODEL}')
     if len({d.get('serial_number') or d.get('path') for d in hid_if}) > 1:
-        sys.exit('REFUSED: more than one MPK mini IV connected; plug in only the one to flash')
+        sys.exit(f'REFUSED: more than one {L.MODEL} connected; plug in only the one to flash')
     return hid_if[0]
 
 
@@ -101,7 +112,7 @@ def flash(path, write):
     img = load_image(path, stock)
     print(f'image OK: {path}  version {img[L.VERSION[0]]:02X}.{img[L.VERSION[1]]:02X}  '
           f'bootloader {L.KNOWN_STOCK_BOOT[L.boot_hash(img)]}  sha256 {hashlib.sha256(img).hexdigest()[:16]}')
-    print('plan: C1 erase 0x06000-0x3EFFF; ' + describe_plan(img) + '; C4 version check; C3')
+    print(f'plan: C1 erase 0x{L.ERASE[0]:05X}-0x{L.ERASE[1] - 1:05X}; ' + describe_plan(img) + '; C4 version check; C3')
     if not write:
         print('dry run only: nothing was sent. Add --write to flash.'); return
     d = Dev(); mode, ver = probe(d)
@@ -172,7 +183,7 @@ def pick_midi_port(names):
     unit = [n for n in names if any(p in n for p in L.PRODUCT_NAMES)]
     main = [n for n in unit if 'MIDI Port' in n] or unit
     if len(main) != 1:
-        sys.exit(f'REFUSED: need exactly one MIDI port of an MPK mini IV ({" / ".join(L.PRODUCT_NAMES)}), found {main}')
+        sys.exit(f'REFUSED: need exactly one MIDI port of an {L.MODEL} ({" / ".join(L.PRODUCT_NAMES)}), found {main}')
     return main[0]
 
 
@@ -182,7 +193,9 @@ if __name__ == '__main__':
     sp.add_parser('probe')
     e = sp.add_parser('enter-update'); e.add_argument('--send', action='store_true')
     f = sp.add_parser('flash'); f.add_argument('image', help='full image, app package, or "stock"'); f.add_argument('--write', action='store_true')
+    L.add_board_arg(ap)
     a = ap.parse_args()
+    L.use_board(a.board)
     if a.cmd == 'probe':
         mode, ver = probe(Dev()); print(mode, ver or '')
     elif a.cmd == 'enter-update':
