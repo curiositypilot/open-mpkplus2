@@ -90,9 +90,9 @@ ui-anim:
 APP_SRCS = src/app.c src/app_view.c src/app_store.c src/app_voice.c src/app_wheel.c src/app_menu.c src/tempo.c src/midi.c src/gfx.c $(wildcard src/ui/*.c) core/*.c
 test:
 	@mkdir -p $(BUILD)
-	cc -O2 -std=c11 -Wall -Wextra -Icore test/*.c core/*.c -o $(BUILD)/test_core && $(BUILD)/test_core
+	cc -O2 -std=c11 -Wall -Wextra -Icore test/*.c core/*.c -o $(BUILD)/test_core -lm && $(BUILD)/test_core
 	cc -O2 -std=gnu11 -Wall -Wextra -Wno-unused-parameter -Itest/app/fake -Itest/app -Isrc -Icore -DFW_VERSION_BCD=$(FW_BCD) \
-	  test/app/*.c $(APP_SRCS) -o $(BUILD)/test_app && $(BUILD)/test_app
+	  test/app/*.c $(APP_SRCS) -o $(BUILD)/test_app -lm && $(BUILD)/test_app
 	$(CC) $(ARCH) -std=gnu11 -Wall -Wextra -Icore -fsyntax-only core/*.c
 
 clean:
