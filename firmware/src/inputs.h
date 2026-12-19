@@ -12,10 +12,18 @@
 #define N_BUTTONS 24                 /* idx = (line - 8) * 8 + bit, lines 8..10 */
 #define N_KNOBS   8
 #define N_PADS    8
+#ifdef BOARD_PLUS2
+/* Plus II button idx, every one measured on MB's unit (probe run 20261219-223831, plus2-hardware-map.md section 3).
+ * BTN_BANK is PAD BANK A/B, BTN_MINUS / BTN_PLUS are BANK - / BANK +; CHORDS and SCALES have no Mini IV twin. */
+enum { BTN_OCT_DN = 0, BTN_OCT_UP = 1, BTN_ARP = 2, BTN_LATCH = 3, BTN_CHORDS = 4, BTN_SCALES = 5, BTN_REPEAT = 8,
+       BTN_DAW = 9, BTN_TAP = 10, BTN_SHIFT = 11, BTN_BANK = 12, BTN_UNDO = 13, BTN_ENC_PUSH = 14, BTN_LOOP = 16,
+       BTN_PLAY = 17, BTN_REC = 18, BTN_OVERDUB = 19, BTN_MINUS = 20, BTN_PLUS = 21 };
+#else
 /* button idx (hardware map section 3, every one confirmed on the unit) */
 enum { BTN_OCT_DN = 0, BTN_OCT_UP = 1, BTN_ARP = 2, BTN_LATCH = 3, BTN_REPEAT = 4, BTN_TAP = 5, BTN_BANK = 8,
        BTN_MINUS = 9, BTN_PLUS = 10, BTN_SHIFT = 11, BTN_DAW = 12, BTN_UNDO = 13, BTN_ENC_PUSH = 14, BTN_LOOP = 16,
        BTN_PLAY = 17, BTN_REC = 18, BTN_OVERDUB = 19 };
+#endif
 extern const char *const BTN_NAMES[N_BUTTONS];   /* stock-map names; "" = no button at that position */
 
 typedef enum {
@@ -28,7 +36,7 @@ typedef enum {
     EV_KNOB,        /* a = knob 0..7, d = signed ticks (2 degrees of turn each), v = ms per tick since the knob's last
                        event (KNOB_IDLE_MS or more: the first tick of a gesture); the app turns these into steps */
     EV_ENC,         /* d = signed detents */
-    EV_PAD_ON,      /* a = pad 0..7, b = velocity, v = peak (10-bit) */
+    EV_PAD_ON,      /* a = pad 0..7, b = velocity, v = peak (10-bit; Plus II: over the attack window) */
     EV_PAD_OFF,     /* a = pad */
     EV_WHEEL,       /* a = WHEEL_PITCH / WHEEL_MOD, v = filtered raw, d = output (bend -8192..8191 / CC 0..127) */
     EV_PEDAL,       /* b = pin level (1 = high) */

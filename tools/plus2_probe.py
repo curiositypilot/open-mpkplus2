@@ -18,7 +18,7 @@ listen, walk, enter and led need `pip install mido python-rtmidi`; the others ne
 Reference from a stock unit (firmware 1.14, preset USER1): the 37 keys send notes 48-84 on channel 1, lowest key
 first; the 8 pads of bank A send notes 36-43 on channel 10.
 """
-import argparse, json, sys, time
+import argparse, collections, json, sys, time
 
 HDR = bytes([0xF0, 0x7D, 0x50, 0x32])
 TYPES = {1: 'HELLO', 2: 'MATRIX', 3: 'ADC', 4: 'ENC', 5: 'PEDAL', 6: 'ADCSNAP', 7: 'MXSNAP'}
@@ -314,20 +314,27 @@ def pick_port(names):
     return ours[0]
 
 
-def open_ports():
+def open_ports(callback=None):
     import mido  # pip install mido python-rtmidi
-    return mido, mido.open_input(pick_port(mido.get_input_names())), mido.open_output(pick_port(mido.get_output_names()))
+    return mido, mido.open_input(pick_port(mido.get_input_names()), callback=callback), \
+        mido.open_output(pick_port(mido.get_output_names()))
 
 
-def live_source(port, log=None):
+def live_source():
+    """(source, callback). The port is read by the MIDI backend's own thread through callback, all the time, so the
+    unit's output never waits on this script: in probe run 20261219-223831 the unit dropped 528 messages while the
+    walk sat at a prompt and nothing read the port."""
+    q = collections.deque()
+
     def source():
         out = []
-        for m in port.iter_pending():
+        while q:
+            m = q.popleft()
             if m.type != 'sysex': continue
             raw = bytes([0xF0, *m.data, 0xF7]); ev = decode(raw)
             if ev: out.append(ev)
         return out
-    return source
+    return source, q.append
 
 
 def send(cmd, *data):
@@ -517,9 +524,9 @@ def main():
     if a.cmd == 'led':
         if not (0 <= a.n <= 64 or a.n == 127) or not 0 <= a.level <= 32: sys.exit('REFUSED: LED 0-64 (or 127 = all), level 0-32')
         send(CMD_LED, a.n, a.level); return
-    _, port, _ = open_ports()
+    source, on_message = live_source()
+    _, port, _ = open_ports(on_message)
     log = open(a.log, 'a') if a.log else None
-    source = live_source(port)
     if a.cmd == 'listen':
         print('listening: Ctrl-C to stop')
         try:

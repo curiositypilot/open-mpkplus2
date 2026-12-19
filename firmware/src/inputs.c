@@ -9,11 +9,11 @@ const char *const BTN_NAMES[N_BUTTONS] = {
     "BANK", "-", "+", "SHIFT", "PLUG/DAW", "UNDO", "ENC PUSH", "",
     "LOOP", "STOP/PLAY", "REC", "OVERDUB", "", "", "", "" };
 #else
-/* Plus II: idx 11-14 from the stock image, the rest are GUESSES in the Mini IV order (plus2-hardware-map.md section 3) */
+/* Plus II: measured on MB's unit, probe run 20261219-223831 (plus2-hardware-map.md section 3) */
 const char *const BTN_NAMES[N_BUTTONS] = {
-    "OCT-", "OCT+", "ARP", "LATCH", "NOTE RPT", "TAP", "", "",
-    "BANK", "-", "+", "SHIFT", "PLUG/DAW", "UNDO", "ENC PUSH", "",
-    "LOOP", "STOP/PLAY", "REC", "OVERDUB", "CHORDS", "SCALES", "", "" };
+    "OCT-", "OCT+", "ARP", "LATCH", "CHORDS", "SCALES", "", "",
+    "NOTE RPT", "PLUG/DAW", "TAP", "SHIFT", "PAD BANK", "UNDO", "ENC PUSH", "",
+    "LOOP", "STOP/PLAY", "REC", "OVERDUB", "BANK-", "BANK+", "", "" };
 #endif
 
 /* ---------------- event queue */
@@ -133,7 +133,26 @@ static void poll_enc(void)
 /* ---------------- pads (FSR): stock thresholds on the 10-bit value, peak over 20 ms (stock 080199e8) */
 #define PAD_ON_TH  209
 #define PAD_OFF_TH 62
+#ifdef BOARD_PLUS2
+/* Plus II (probe run 20261219-223831, steps 3-4; docs/plus2-tuning.md "Pad velocity"): the FSR reaches the ADC's top
+ * (4086-4095) at medium force and stays there, so the 20 ms peak of the stock / Mini IV curve gives 127 to nearly every
+ * normal hit. A slow press rises steadily from the threshold to the top in about 1.5 s; a normal hit gets most of the
+ * way there in 1-3 ms, a harder one sooner. So the velocity reads the peak of the first 4 ms only (how far the hit
+ * got, i.e. how fast it rose), through a curve that spreads the top of the range: replaying the run, the eight hits of
+ * step 3 give 64-127 instead of 112-126, the two slow presses 2 and 7. The note also starts 16 ms sooner. */
+#define PAD_PEAK_MS 4
+static const uint16_t PADV_P[5] = { PAD_ON_TH, 520, 780, 900, 1020 };   /* peak (10-bit) */
+static const uint8_t  PADV_V[5] = { 1, 32, 64, 96, 127 };               /* velocity, piecewise linear between */
+static int pad_velocity(int pk)
+{
+    if (pk >= PADV_P[4]) return PADV_V[4];
+    int i = 0;
+    while (pk >= PADV_P[i + 1]) i++;
+    return PADV_V[i] + (pk - PADV_P[i]) * (PADV_V[i + 1] - PADV_V[i]) / (PADV_P[i + 1] - PADV_P[i]);
+}
+#else
 #define PAD_PEAK_MS 20
+#endif
 static struct { uint8_t st; uint16_t peak; uint32_t t; } pads[N_PADS];
 bool pad_down(int p) { return p >= 0 && p < N_PADS && pads[p].st == 2; }
 static void poll_pads(void)
@@ -147,8 +166,12 @@ static void poll_pads(void)
         case 1:
             if (r > pads[p].peak) pads[p].peak = r;
             if (g_ms - pads[p].t >= PAD_PEAK_MS || r < PAD_OFF_TH) {
+#ifdef BOARD_PLUS2
+                int v = pad_velocity(pads[p].peak);
+#else
                 /* bring-up velocity: linear over the range above the trigger threshold (stock curve not mapped) */
                 int v = 1 + (pads[p].peak - PAD_ON_TH) * 126 / (1023 - PAD_ON_TH);
+#endif
                 emit(EV_PAD_ON, (uint8_t)p, (uint8_t)(v > 127 ? 127 : v), 0, pads[p].peak);
                 pads[p].st = 2;
             }
@@ -162,8 +185,22 @@ static void poll_pads(void)
 
 /* ---------------- wheels: stock sample hysteresis (< 21 ignored, 21..40 +-1, >= 41 jump) and calibration */
 wheel_cal_t g_wheel_cal[2];
+#ifdef BOARD_PLUS2
+/* Plus II, measured on MB's unit (probe run 20261219-223831, steps 6-7): pitch rests at 2050-2054 and, after a
+ * release, sometimes at 2176-2200 for a few seconds; it reads 849 fully down and 3358-3371 fully up. Mod reads 873
+ * at the bottom and 3513-3516 at the top. The settings page in Akai's 1.14 image holds the Mini IV defaults (1300 /
+ * 2048 / 3095, hardware map section 4), which would reach full bend and CC 127 well before the ends of the travel (a dead stretch at each end); what the page
+ * of this unit holds was not read. So the measured ends are built in, each a little inside the measured end (full
+ * bend and CC 127 every time), with a dead zone that covers both resting points. */
+static const wheel_cal_t PLUS2_CAL[2] = { { 900, 2115, 3320 }, { 900, 2115, 3490 } };   /* min, centre, max */
+#define WHEEL_DEAD 200
+#else
+#define WHEEL_DEAD 300
+#endif
 static uint16_t wh_filt[2]; static int16_t wh_out[2]; static bool wh_init;
+#ifndef BOARD_PLUS2
 static uint16_t cal16(int off) { return (uint16_t)(SETTINGS_PAGE[off] | (SETTINGS_PAGE[off + 1] << 8)); }
+#endif
 
 static uint16_t hysteresis(uint16_t f, uint16_t r)
 {
@@ -180,9 +217,9 @@ static void poll_wheels(void)
         wh_filt[w] = wh_init ? hysteresis(wh_filt[w], r) : r;
         const wheel_cal_t *c = &g_wheel_cal[w];
         int f = wh_filt[w], out;
-        if (w == WHEEL_PITCH) {                                /* dead zone +-300 around the centre, 14-bit */
-            if (f > c->centre + 300) out = (f - c->centre - 300) * 8191 / (c->max - c->centre - 300);
-            else if (f < c->centre - 300) out = -(c->centre - 300 - f) * 8192 / (c->centre - 300 - c->min);
+        if (w == WHEEL_PITCH) {                                /* dead zone +-WHEEL_DEAD around the centre, 14-bit */
+            if (f > c->centre + WHEEL_DEAD) out = (f - c->centre - WHEEL_DEAD) * 8191 / (c->max - c->centre - WHEEL_DEAD);
+            else if (f < c->centre - WHEEL_DEAD) out = -(c->centre - WHEEL_DEAD - f) * 8192 / (c->centre - WHEEL_DEAD - c->min);
             else out = 0;
             out = out > 8191 ? 8191 : out < -8192 ? -8192 : out;
         } else {
@@ -226,12 +263,16 @@ uint32_t inputs_idle_ms(void)
 void inputs_init(void)
 {
     /* settings page: wheel 0 (pitch) max/min at 0x20, centres at 0x24/0x26, wheel 1 (mod) max/min at 0x28 */
+#ifdef BOARD_PLUS2
+    for (int w = 0; w < 2; w++) g_wheel_cal[w] = PLUS2_CAL[w];
+#else
     const int MAXOFF[2] = { 0x20, 0x28 }, CTROFF[2] = { 0x24, 0x26 };
     for (int w = 0; w < 2; w++) {
         wheel_cal_t c = { cal16(MAXOFF[w] + 2), cal16(CTROFF[w]), cal16(MAXOFF[w]) };
         bool sane = c.min + 300 < c.centre && c.centre + 300 < c.max && c.max < 4096;
         g_wheel_cal[w] = sane ? c : (wheel_cal_t){ 0x0514, 0x0800, 0x0C17 };   /* stock defaults */
     }
+#endif
     ped = pedal_level();
     enc_last = enc_count();
 }

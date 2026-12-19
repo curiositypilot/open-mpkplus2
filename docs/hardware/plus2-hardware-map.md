@@ -1,8 +1,10 @@
 # MPK mini Plus II (model AD43) hardware map
 
-**Status: static analysis only. Nothing in this file has been checked on a real unit yet.**
-The firmware built from it boots in an emulator against a unit model made from this same file (`tools/fw_smoke.py
---board plus2`); that checks the firmware against the map, not the map against the hardware.
+**Status: static analysis, then checked on MB's unit in probe run `20261219-223831` (2026-12-19; raw log and hand
+analysis in `~/music/mpk-backups/probe-runs/`).** Keys, buttons, pads, knobs, wheels and the encoder are now
+measured (**[P]**); the LEDs, the pedal, CV and the settings-page header are still open (section 12). The firmware
+also boots in an emulator against a unit model made from this file (`tools/fw_smoke.py --board plus2`); that checks
+the firmware against the map, not the map against the hardware.
 
 Derived from Akai's stock image `AD43_ICYH114M11_Y1-14_04dc.bin` (firmware 1.14, 256 KiB,
 sha256 `8a3ff428616123b1bef4dac12117d8b727485ae8936b075f7a87ba2a5014c8dc`), the same way upstream mapped the
@@ -13,6 +15,7 @@ Confidence marks:
 
 - **[H]** read directly from stock code or the emulated register trace.
 - **[M]** inferred (part identity, a physical name, a polarity the code implies but does not prove).
+- **[P]** measured on a unit with probe mode (`docs/plus2-tuning.md`), run `20261219-223831` unless noted.
 - **GUESS** likeliest choice, taken from the Mini IV where the Plus II code does not settle it. Every GUESS is on the
   open list in section 12 and is what probe mode (`docs/plus2-tuning.md`) is there to settle.
 
@@ -82,24 +85,34 @@ new bits, changed bits, 64-bit tick at +8). Consumer: fn `0x0800D50C`.
 |---|---|---|
 | Position | `k = (row >> 1) * 8 + col`, 5 row pairs x 8 = 40 positions, 37 used (k = 0–36) | [H] `0x0800D50C` |
 | Contacts | even row = first contact, odd row = second contact; velocity from the time between them | [H] record `0x2000EAB8 + k * 0x28` |
-| Lowest key | k = 0 is a C (black-key mask `0x054A` indexed by `k % 12`) | [H] code, unverified on the unit |
-| Order | no index reversal (the Mini IV uses `27 - k`) | [H] code, **GUESS** until a key is pressed on the unit |
+| Lowest key | k = 0 is a C (black-key mask `0x054A` indexed by `k % 12`) | [H] code, [P] k = 0 is the lowest key |
+| Order | no index reversal (the Mini IV uses `27 - k`): the 37 keys pressed lowest to highest closed k = 0, 1, ..., 36 on the second contact, both contacts each | [P] |
 
 ### Buttons (rows 10–12)
 
 `idx = (row - 10) * 8 + col`, 24 slots, records at `0x200102F0 + idx * 16`, 10 ms debounce (501 ticks). Press handler
 `0x0801BA6C` (22-case table; cases 6, 7, 15 unused), release `0x0801C830`, long press `0x0801C790`.
 
-| idx | Name | Mark | Why |
+All 18 buttons and the encoder push measured: probe step 8, pressed in MB's order (OCT-, OCT+, the row under the
+pads left to right, the centre cluster top row first, then transport) and confirmed by him.
+
+| idx | Name | Mark | Notes |
 |---|---|---|---|
-| 11 | SHIFT | [H] | bootloader combo column 3 of row 11 (`0x08004F68`); SHIFT + UNDO at plug-in gave the Upgrade screen on a unit (2026-12-19) |
-| 13 | UNDO | [H] | bootloader combo column 5 of row 11; same check on a unit. Which of the two is column 3 and which column 5 is still from the stock handlers [M] |
-| 14 | encoder push | [M] | handler prints the "Press Enter" strings; no LED |
-| 12 | PLUGIN/DAW | [M] | bicolour LED, same idx as the Mini IV |
-| 0–5 | OCT-, OCT+, ARP, LATCH, NOTE REPEAT, TAP | GUESS | Mini IV order |
-| 8, 9, 10 | BANK A/B, -, + | GUESS | Mini IV order |
-| 16–19 | LOOP, STOP/PLAY, REC, OVERDUB | GUESS | Mini IV order |
-| 20, 21 | CHORDS, SCALES | GUESS | the two panel buttons the Mini IV does not have |
+| 0, 1 | OCT-, OCT+ | [P] | |
+| 2, 3, 4, 5 | ARP, LATCH, CHORDS, SCALES | [P] | the row under the pads |
+| 8 | NOTE REPEAT | [P] | |
+| 9 | PLUGIN/DAW | [P] | bicolour LED (`3E` / `00`) |
+| 10 | TAP TEMPO | [P] | |
+| 11 | SHIFT | [H] [P] | bootloader combo row 11 column 3 (`0x08004F68`) |
+| 12 | PAD BANK A/B | [P] | bicolour LED (`29` / `28`) |
+| 13 | UNDO | [H] [P] | bootloader combo row 11 column 5 |
+| 14 | encoder push | [P] | row 11 column 6; no LED |
+| 16, 17, 18, 19 | LOOP, STOP/PLAY, REC, OVERDUB | [P] | |
+| 20, 21 | BANK -, BANK + | [P] | |
+
+The earlier Mini IV-order guesses were wrong for idx 4, 5, 8, 9, 10, 12, 20 and 21 (the Mini IV has PLUGIN/DAW on
+12 and TAP on 5). The firmware's `BTN_*` names follow this table on the Plus II (`firmware/src/inputs.h`); CHORDS and
+SCALES have no function in the app yet.
 
 ## 4. Analog inputs
 
@@ -117,20 +130,39 @@ tick. Values land in slots `0x20010EB8 + id * 8`, getter `0x080204F2`.
 
 | Table | Address | Bytes | Mark |
 |---|---|---|---|
-| Knob wiper A slots, K1–K8 | `0x080307F8` | `08 0B 0A 09 0F 0D 0E 0C` | [H] table, GUESS which panel knob is K1 |
+| Knob wiper A slots, K1–K8 | `0x080307F8` | `08 0B 0A 09 0F 0D 0E 0C` | [H] table, [P] in panel order: knob 1-8 |
 | Knob wiper B slots, K1–K8 | `0x08030800` | `15 13 10 11 14 16 17 12` | same |
-| Pad slots, pad 1–8 | `0x08030850` | `05 06 00 02 04 03 01 07` | [H] table, GUESS which panel pad is pad 1 |
+| Pad slots, pad 1–8 | `0x08030850` | `05 06 00 02 04 03 01 07` | [H] table, [P] in panel order: pad 1-8 |
+
+In the probe's numbering (slot = channel * 8 + mux position, the `ADCSNAP` index) [P]:
+
+| | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 |
+|---|---|---|---|---|---|---|---|---|
+| Pad, both slots | 9 / 13 | 10 / 14 | 0 / 4 | 2 / 6 | 8 / 12 | 3 / 7 | 1 / 5 | 11 / 15 |
+| Knob wiper A | 16 | 19 | 18 | 17 | 23 | 21 | 22 | 20 |
+| Knob wiper B | 29 | 27 | 24 | 25 | 28 | 30 | 31 | 26 |
+| Wheels | pitch 32 (33–39 mirror it) | mod 40 (41–47 mirror it) | | | | | | |
 
 Pads: fn `0x0801D228`, record `0x200105F8 + pad * 0x30`, 10-bit value (`>> 2`), on/off thresholds 209 / 62 at
-`0x200009E8` / `0x200009EA` (the Mini IV numbers). The pressure curve is not mapped: GUESS linear, to be fitted from
-probe data. There are 8 physical pads; "16 pads" is two banks of 8.
+`0x200009E8` / `0x200009EA` (the Mini IV numbers). There are 8 physical pads; "16 pads" is two banks of 8.
+Each pad reads on two mux positions of its line, the table's and the one 4 on (stock folds them into one slot with
+`& 3`); both follow the same force within a few counts [P]. The FSR reaches the ADC's top (4086–4095) at medium
+force and stays there; a slow press climbs from the threshold to the top in about 1.5 s, a normal hit gets most of
+the way in 1–3 ms [P]. The stock velocity curve is not mapped; this firmware's is in `docs/plus2-tuning.md`.
 
-Wheel calibration defaults in the settings page (`0x3F820`): `0C17 0514 0800 | 0800 0C17 0514`, the Mini IV numbers.
+Knobs: endless, two wipers each, the stock dual-wiper decode turns them the right way round (right = up) [P].
+
+Wheels [P]: pitch rests at 2049–2054, after a release sometimes at about 2176 for a few seconds; fully down 849,
+fully up 3358–3371. Mod: 873 at the bottom, 3513–3516 at the top, stays where it is left. The settings-page defaults
+in the 1.14 image (`0x3F820`: `0C17 0514 0800 | 0800 0C17 0514`, the Mini IV numbers) do not fit these, so the Plus II
+build uses the measured ends (`firmware/src/inputs.c`, `PLUS2_CAL`). What this unit's own settings page holds was
+not read.
 
 ## 5. Encoder
 
 PC8/PC9 with pull-ups, state `(GPIOC.idt >> 8) & 3`, fn `0x08021E40`, same detent algorithm as the Mini IV [H].
-Direction is a GUESS. Push is matrix button 14.
+Direction [H] [P]: four clicks left then four right took the count 0 → -4 → 0, one count per detent, right is
+positive. Push is matrix button 14 [P].
 
 ## 6. LEDs
 
@@ -229,21 +261,18 @@ the Mini IV does not have; they are zero in the stock image. GUESS: factory CV t
 
 ## 12. Open list for the hands-on bring-up card
 
-Each item is a GUESS above. Probe mode records what is needed to close it.
+Each item is a GUESS above. Probe mode records what is needed to close it. Closed by probe run `20261219-223831`:
+key order (k = 0–36 lowest to highest, notes 48–84 at the default octave as on a stock unit), all button names,
+pad and knob order, the pad pressure range, the wheel ranges, the encoder direction (sections 3–5).
 
-1. Key order: is k = 0 the lowest C, with no reversal? A stock unit (1.14, capture 2026-12-19) sends notes 48-84 on
-   channel 1 for the 37 keys, lowest key first, velocities 8-101, and notes 36-43 on channel 10 for the 8 pads of
-   bank A. That fixes the notes; which matrix position each key is on still needs probe data.
-2. Button names for idx 0–5, 8–10, 16–21 (and confirm 11–14).
-3. Which panel pad is pad 1–8 (pad slot table), and the pressure curve. The unit has 8 pads; "16 pads" on the box
-   is two banks of the same 8.
-4. Which panel knob is K1–K8, and the turn direction.
-5. Encoder direction.
-6. Sustain pedal polarity.
-7. LED chain: bit order inside the 8-byte frame, PB9 enable polarity, which RGB objects are the pads, what the other
+1. Pad velocity on the unit: the curve in `docs/plus2-tuning.md` is fitted from one run; check it by playing.
+2. CHORDS and SCALES (idx 4, 5) have no function in the app yet: a choice for MB.
+3. Knob feel: steps per turn on the unit (the decode is the stock one; the probe only shows raw wipers).
+4. Sustain pedal polarity (no pedal was plugged in for the run).
+5. LED chain: bit order inside the 8-byte frame, PB9 enable polarity, which RGB objects are the pads, what the other
    5 RGB objects and LED objects 18–20 light.
-8. CV: DAC part, full-scale voltage, pitch trim, mod range. Needs a multimeter.
-9. Settings page bytes `0x2C–0x3B`.
-10. What the running app (stock or this firmware) answers to `C4` on the HID interface. The update-mode combo shows
-    the same USB ID as the app (`09E8:0003`, seen on a unit 2026-12-19), so the flasher tells the two apart by that
-    reply alone. Read it once in each state before the first flash; reading sends nothing that changes the unit.
+6. CV: DAC part, full-scale voltage, pitch trim, mod range. Needs a multimeter.
+7. Settings page bytes `0x2C–0x3B`.
+8. What the running app (stock or this firmware) answers to `C4` on the HID interface. The update-mode combo shows
+   the same USB ID as the app (`09E8:0003`, seen on a unit 2026-12-19), so the flasher tells the two apart by that
+   reply alone. Read it once in each state before the first flash; reading sends nothing that changes the unit.

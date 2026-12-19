@@ -3,8 +3,10 @@
 This page is for the Plus II port only (`--board plus2`, `make BOARD=plus2`). The Mini IV is not affected by anything
 here.
 
-**Status: built and tested on a computer only. Nothing in this port has run on a Plus II yet.** The pin map comes from
-reading Akai's stock 1.14 image (`docs/hardware/plus2-hardware-map.md`); every entry marked GUESS there is unproven.
+**Status: v2, tuned from probe run `20261219-223831` on MB's unit (section 6).** v1 booted on the unit, showed the
+probe screen and streamed; v2 is the first build whose control map comes from measurements. The pin map comes from
+reading Akai's stock 1.14 image (`docs/hardware/plus2-hardware-map.md`); entries marked [P] there were measured on the
+unit, entries still marked GUESS are unproven.
 Both Plus II images do boot in an emulator (`tools/fw_smoke.py --board plus2`, and `--probe` for the probe image)
 against a model of the unit built from that same map, with every flash access trapped. That shows the firmware does
 what the map says and writes nowhere outside its own storage. It cannot show that the map is right.
@@ -154,7 +156,7 @@ Reference from a stock unit (1.14): the 37 keys send notes 48–84 on channel 1,
 |---|---|---|
 | `keys.mx_key`, `keys.first_contact` | which matrix position each key is on; which contact closes first | `MX_KEY()` in `firmware/src/board_plus2.h`; contact order in `firmware/src/inputs.c` |
 | `keys.travel_us` | fastest and slowest key travel, for the velocity curve | `VEL_T` / `VEL_V` in `firmware/src/inputs.c` |
-| `pads.pads[].ch/mux` | the analog slot of each panel pad | `PAD_SLOT` in `firmware/src/board.c` (slot = channel × 4 + mux) |
+| `pads.pads[].ch/mux` | the analog slot of each panel pad (each pad reads on two: mux and mux + 4) | `PAD_SLOT` in `firmware/src/board.c` (slot = channel × 4 + mux) |
 | `pads.pads[].rest/max`, `pad_pressure` | pad rest level, hit peak, pressure range | `PAD_ON_TH` / `PAD_OFF_TH` in `firmware/src/inputs.c` |
 | `knobs.controls[]` | the mux position and direction of each knob | `KNOB_A_MUX` / `KNOB_B_MUX` in `firmware/src/board.c` |
 | `pitch`, `mod` | wheel channel, centre, range, direction | `wheel_raw()` in `firmware/src/board.c`; centre and dead zone in `firmware/src/inputs.c` |
@@ -166,9 +168,76 @@ Reference from a stock unit (1.14): the 37 keys send notes 48–84 on channel 1,
 After the tables are corrected: `scripts/build-both.sh`, flash `firmware/build-plus2/openmpk-plus2_app_package.bin`
 the same way, and test every control.
 
-## 6. Not done yet
+Read the raw log too, not only the report: the walk's summaries can be wrong when the unit dropped messages
+(HELLO `dropped` above 0), and they log one slot per pad and per knob where the Plus II has two.
+
+## 6. What probe run 20261219-223831 settled (v2)
+
+Hand analysis of the raw log: `~/music/mpk-backups/probe-runs/20261219-223831-notes.md`. Mark [P] in the hardware map.
+
+- **Keys**: k = 0–36 lowest to highest, no reversal, both contacts on every key. At the default octave they play
+  notes 48–84 with KEY MAP on CHROMATIC, as a stock unit does (host test `test_app`, "note map").
+- **Buttons**: all 18 and the encoder push measured; the table is in hardware map section 3. Eight of the earlier
+  guesses were wrong (PLUGIN/DAW is idx 9, TAP 10, PAD BANK 12, BANK - / + 20 / 21, CHORDS / SCALES 4 / 5, NOTE
+  REPEAT 8). The LED table is indexed by idx from Akai's factory-test table, so the LEDs follow: the two bicolour
+  LEDs land on PLUGIN/DAW and PAD BANK, as on the panel.
+- **Pads**: the stock slot table is in panel order; each pad also reads on the mux position 4 on, and the driver
+  takes the larger of the two.
+- **Knobs**: the stock knob tables are in panel order and the dual-wiper decode turns each knob the right way;
+  replaying the run through it, every knob went down when turned left and up when turned right.
+- **Wheels**: measured ends built into the Plus II build (below).
+- **Encoder**: one count per detent, right is up, push is idx 14.
+
+### Pad velocity
+
+The FSR reaches the ADC's top at medium force and stays there: in step 3 every normal hit read 4086–4095 within
+20 ms, so the stock-style curve (peak over 20 ms, linear) gave 113–127 to every hit. In step 4 a slow press climbs
+from the trigger threshold to the top in about 1.5 s. What does differ between hits is how fast they rise: in their first 4 ms the step-3
+hits reached 3130–4090 (of 4095), the slow presses 880–1100.
+
+So on the Plus II the velocity reads the peak of the first 4 ms (`PAD_PEAK_MS` 4) through a piecewise-linear curve
+on the 10-bit peak (`PADV_P` / `PADV_V` in `firmware/src/inputs.c`):
+
+| 10-bit peak in the first 4 ms | 209 (trigger) | 520 | 780 | 900 | 1020 and up |
+|---|---|---|---|---|---|
+| velocity | 1 | 32 | 64 | 96 | 127 |
+
+Replaying the run through the same logic (pads 1–8 in order): the step-3 hits give 118, 127, 92, 111, 64, 127,
+106, 127 (the old curve gave 112–126 to all eight), the two slow presses 2 and 7. The probe log samples each slot
+every 2 ms at best, so the real unit sees a little more detail than this replay. The note also starts 16 ms sooner. Tune by
+playing: lower the last two `PADV_P` points if hard hits rarely reach 127, raise them if everything is loud.
+
+### Wheels
+
+The settings page of the 1.14 image carries the Mini IV numbers (1300 / 2048 / 3095), which reach full bend and
+CC 127 well before the ends of the Plus II's travel. The Plus II build uses `PLUS2_CAL` instead (min / centre /
+max, 12-bit), each end a little inside the measured one:
+
+| | measured | built in |
+|---|---|---|
+| pitch | down 849, rest 2049–2054 (about 2176 for a few seconds after some releases), up 3358–3371 | 900 / 2115 / 3320, dead zone ±200 |
+| mod | bottom 873, top 3513–3516 | 900 / – / 3490 |
+
+Full bend down and up and CC 0–127 over the whole travel; the dead zone covers both resting points.
+
+### Probe stream
+
+HELLO reported 531 dropped messages, all during step 1 (idle), none while knobs streamed thousands of messages: the
+walk sat at a prompt and nothing read the port, the unit's 4 KB send ring filled with its periodic snapshots, and
+every later snapshot counted as dropped. Two fixes, so a second run is clean:
+
+- firmware: the periodic HELLO and snapshots are skipped while half the ring is waiting (the next one repeats them),
+  and `dropped` counts only events. Host test: `make BOARD=plus2 test-probe` also runs a 30 s session with the host
+  not reading for 24 s; the old code dropped 53, the new one 0.
+- `tools/plus2_probe.py`: the port is read by the MIDI backend's thread through a callback, all the time, not only
+  when the walk asks.
+
+## 7. Not done yet
 
 - CV pitch, CV mod and GATE out are not driven. The gate pin is held off and the DAC is left idle. Needs a
   multimeter and its own driver.
 - Pad pressure (aftertouch) is read but not tuned.
+- CHORDS and SCALES are named and lit but do nothing in the app yet.
+- The LED map (which RGB object is which pad, the colours) is still from the stock image: a run of `led N LEVEL`
+  settles it.
 - Everything in section 12 of `docs/hardware/plus2-hardware-map.md`.

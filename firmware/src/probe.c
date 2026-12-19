@@ -62,6 +62,15 @@ static bool m_end(uint16_t keep_free)                       /* keep_free: room l
     for (int i = 0; i < mk; i++) { txq[tx_head] = msg[i]; tx_head = (uint16_t)((tx_head + 1) % TXQ); }
     return true;
 }
+/* Periodic status (HELLO, the two snapshots) only repeats what the next one will say again, so while the host is
+ * behind (half the ring waiting) it is skipped, not counted. Probe run 20261219-223831 lost 531 messages that way, all
+ * at rest: the walk script sat at a prompt without reading, the ring filled with snapshots, and every later snapshot
+ * counted as dropped. Now `dropped` counts only events (matrix, ADC, encoder, pedal) that never reached the host. */
+static bool m_end_status(void)
+{
+    if (tx_free() < TXQ / 2) return false;
+    return m_end(0);
+}
 static void tx_pump(void)
 {
     if (!tud_midi_mounted()) { tx_tail = tx_head; return; }  /* nobody listens: keep only what is new */
@@ -150,10 +159,10 @@ static void snapshots(void)
 {
     m_begin(T_ADCSNAP);
     for (int c = 0; c < ADC_CH; c++) for (int m = 0; m < MUX_N; m++) m_put(adc_raw(c, m), 2);
-    m_end(512);
+    m_end_status();
     m_begin(T_MXSNAP);
     for (int r = 0; r < MX_LINES; r++) m_put(matrix_state(r), 2);
-    m_end(512);
+    m_end_status();
 }
 
 void probe_run(bool usb_up)
@@ -195,7 +204,7 @@ void probe_run(bool usb_up)
             t_hello = g_ms;
             m_begin(T_HELLO); m_put(PROBE_PROTOCOL, 1); m_put(PROBE_BOARD, 1); m_put(MX_LINES, 1); m_put(ADC_CH, 1);
             m_put(MUX_N, 1); m_put((FW_VERSION_BCD >> 8) & 0x7F, 1); m_put(FW_VERSION_BCD & 0x7F, 1);
-            m_put(tx_drop, 3); m_put(matrix_dropped(), 2); m_end(0);
+            m_put(tx_drop, 3); m_put(matrix_dropped(), 2); m_end_status();
         }
         if (g_ms - t_snap >= 500) { t_snap = g_ms; snapshots(); }
         tx_pump();

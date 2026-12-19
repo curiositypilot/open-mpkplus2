@@ -124,6 +124,8 @@ test-probe:
 	cc -O2 -std=gnu11 -Wall -Wextra -Wno-unused-parameter -Itest/app/fake -Isrc -Icore -DFW_VERSION_BCD=$(FW_BCD) -DBOARD_PLUS2 -DPROBE_MODE \
 	  test/probe/test_probe.c src/probe.c src/gfx.c -o $(BUILD)/test_probe -lm && $(BUILD)/test_probe $(BUILD)/probe_stream.bin
 	python3 -I ../tools/plus2_probe.py check-stream $(BUILD)/probe_stream.bin
+	cc -O2 -std=gnu11 -Wall -Wextra -Wno-unused-parameter -Itest/app/fake -Isrc -Icore -DFW_VERSION_BCD=$(FW_BCD) -DBOARD_PLUS2 -DPROBE_MODE \
+	  -DSTALL_TEST test/probe/test_probe.c src/probe.c src/gfx.c -o $(BUILD)/test_probe_stall -lm && $(BUILD)/test_probe_stall
 
 clean:
 	rm -rf $(BUILD)

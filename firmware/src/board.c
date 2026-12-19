@@ -124,8 +124,9 @@ static volatile uint16_t adc_val[ADC_CH][MUX_N];
 static uint8_t mux_addr;
 static volatile uint32_t adc_nblk;
 #ifdef BOARD_PLUS2
-/* mux slot tables from the Plus II stock image (plus2-hardware-map.md section 4). Which panel knob / pad each entry
- * is, is a GUESS until probe data says so. */
+/* mux slot tables from the Plus II stock image (plus2-hardware-map.md section 4), in panel order: knob 1-8 and pad
+ * 1-8 measured on MB's unit (probe run 20261219-223831). Each pad drives two mux slots, the one in the table and the
+ * same line 4 positions on (both read the same force within a few counts); pad_raw takes the larger. */
 static const uint8_t KNOB_A_MUX[8] = { 0, 3, 2, 1, 7, 5, 6, 4 };   /* table 0x080307F8 - 8, PA2 */
 static const uint8_t KNOB_B_MUX[8] = { 5, 3, 0, 1, 4, 6, 7, 2 };   /* table 0x08030800 - 16, PA3 */
 static const uint8_t PAD_SLOT[8]   = { 5, 6, 0, 2, 4, 3, 1, 7 };   /* table 0x08030850: slot >> 2 = PA0/PA1, & 3 = mux */
@@ -140,7 +141,16 @@ uint16_t adc_raw(int ch, int mux) { return adc_val[ch % ADC_CH][mux & 7]; }
 uint32_t adc_blocks(void) { return adc_nblk; }
 uint16_t knob_a(int k)  { return adc_val[2][KNOB_A_MUX[k & 7]]; }
 uint16_t knob_b(int k)  { return adc_val[3][KNOB_B_MUX[k & 7]]; }
+#ifdef BOARD_PLUS2
+uint16_t pad_raw(int p)
+{
+    uint8_t s = PAD_SLOT[p & 7];
+    uint16_t a = adc_val[s >> 2][s & 3], b = adc_val[s >> 2][(s & 3) + 4];
+    return a > b ? a : b;
+}
+#else
 uint16_t pad_raw(int p) { uint8_t s = PAD_SLOT[p & 7]; return adc_val[s >> 2][s & 3]; }
+#endif
 uint16_t wheel_raw(int w) { return adc_val[w == WHEEL_PITCH ? 4 : 5][0]; }
 bool pedal_level(void) { return (GPIOA->idt >> PEDAL_PIN) & 1; }
 
@@ -215,7 +225,10 @@ static inline void timed_irq_on(uint32_t m) { __set_PRIMASK(m); }
 
 /* ------------------------------------------------------------------ LED map (hardware map section 6) */
 #ifdef BOARD_PLUS2
-/* Plus II (plus2-hardware-map.md section 6). GUESS: the first 8 RGB objects are pads 1-8 as red, green, blue. */
+/* Plus II (plus2-hardware-map.md section 6). GUESS: the first 8 RGB objects are pads 1-8 as red, green, blue (the
+ * probe run did not light LEDs). BTN_LEDS is indexed by button idx (stock factory-test table), so it follows the
+ * measured button map as it is: the two bicolour LEDs are on idx 9 (PLUGIN/DAW) and 12 (PAD BANK A/B), as the panel
+ * has them, SHIFT is idx 11 (0x3D) and LOOP idx 16 (0x3C). */
 const uint8_t PAD_LEDS[8][3] = {
     { 0x08, 0x09, 0x0A }, { 0x0B, 0x0C, 0x0D }, { 0x1B, 0x1C, 0x1D }, { 0x18, 0x19, 0x1A },
     { 0x0E, 0x0F, 0x10 }, { 0x11, 0x12, 0x13 }, { 0x14, 0x15, 0x16 }, { 0x17, 0x1E, 0x1F } };

@@ -9,7 +9,15 @@
 #include <stdio.h>
 #include <string.h>
 
+/* STALL_TEST (make test-probe builds both): a 30 s run in which the host stops reading from 1 s to 25 s, as the walk
+ * script did at its prompts in probe run 20261219-223831; the HELLO after it must report nothing dropped */
+#ifdef STALL_TEST
+#define RUN_MS 30000
+#define STALLED() (g_ms >= 1000 && g_ms < 25000)
+#else
 #define RUN_MS 1500
+#define STALLED() 0
+#endif
 volatile uint32_t g_ms, g_ticks;
 static jmp_buf done;
 static int fails;
@@ -64,6 +72,7 @@ static uint8_t out[1 << 20]; static uint32_t nout;
 uint32_t tud_midi_stream_write(uint8_t cable, const uint8_t *buf, uint32_t n)
 {
     (void)cable;
+    if (STALLED()) return 0;                             /* the host is not reading: the endpoint takes nothing */
     if (n > 48) n = 48;                                  /* the endpoint takes a part: the rest must come later, in order */
     memcpy(out + nout, buf, n); nout += n;
     return n;
@@ -94,6 +103,20 @@ int main(int argc, char **argv)
         else if (out[i] == 0xF7) { CHECK(open); open = 0; msgs++; }
         else CHECK(open && out[i] < 0x80);
     }
+#ifdef STALL_TEST
+    {   /* the last HELLO: sent after the stall, dropped (3 x 7 bits at data offset 7) = 0 */
+        int last = -1;
+        for (uint32_t i = 0; i + 4 < nout; i++) if (out[i] == 0xF0 && out[i + 4] == 1) last = (int)i;
+        CHECK(last >= 0);
+        if (last >= 0) {
+            const uint8_t *d = out + last + 10;
+            uint32_t ts = 0, dropped = (uint32_t)d[7] << 14 | d[8] << 7 | d[9];
+            for (int g = 0; g < 5; g++) ts = ts << 7 | out[last + 5 + g];
+            printf("stall run: last HELLO at %u ms, dropped %u\n", ts / 50, dropped);
+            CHECK(ts / 50 >= 25000 && dropped == 0);
+        }
+    }
+#endif
     if (argc > 1) { FILE *f = fopen(argv[1], "wb"); if (f) { fwrite(out, 1, nout, f); fclose(f); } else { CHECK(!"cannot write the stream file"); } }
     printf("probe host run: %d ms simulated, %d messages, %u bytes, %d frames drawn%s\n", RUN_MS, msgs, nout, frames,
            fails ? "" : ", harness checks passed");

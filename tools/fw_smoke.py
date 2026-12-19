@@ -72,9 +72,11 @@ if PROBE and L.BOARD != 'plus2': sys.exit('--probe needs --board plus2 (the prob
 #   not_ported pins and registers the stock app sets up and this firmware leaves alone on purpose
 BOARD_HW = {
     'mini4': dict(dir='build', sense=8, btn0=8, key_pos=lambda k: 27 - k, pad_slot=[3, 2, 4, 0, 1, 6, 5, 7],
+                  btn=dict(BANK=8, PLUS=10, PLAY=17, REC=18),
                   led_play=0x23, led_rec=0x22, stock_tick=None, not_ported_pins={}, not_ported_regs=()),
     'plus2': dict(dir='build-plus2-probe' if PROBE else 'build-plus2', sense=0, btn0=10, key_pos=lambda k: k,
                   pad_slot=[5, 6, 0, 2, 4, 3, 1, 7], led_play=0x3B, led_rec=0x3A, stock_tick=0x20011508,
+                  btn=dict(BANK=12, PLUS=21, PLAY=17, REC=18),    # measured on MB's unit (probe run 20261219-223831)
                   # the CV DAC's SPI3 (stock: PC10 clock, PC12 data) is not driven yet; its chip select PC11 is held
                   # idle like stock, so the DAC ignores the two floating lines. value: (what this firmware sets, why)
                   not_ported_pins={'PC10': (None, 'CV DAC clock, SPI3: CV is not ported yet'),
@@ -773,7 +775,8 @@ def app_scenario(sym, t, mu, run, flash, trap, hw):
               'plays scale steps, so these are not the chromatic 48-84 of a stock unit: the host tests check those)',
               len(on) == 37 and all(a < b for a, b in zip(on, on[1:])) and on[12] == 60 and off == on and not trap,
               f'on {on} off {off}; ' + '; '.join(trap))
-    button(10)                                                     # +: the next track
+    BTN = HW['btn']                                                # button idx: inputs.h / hardware map section 3
+    button(BTN['PLUS'])                                            # +: the next track
     u0 = len(usb); key(12, True); key(12, False); passes(2)
     check('+ then key: the note goes to track 2 on channel 2', len(notes(u0, 0x91)) == 1 and len(notes(u0, 0x81)) == 1,
           f'{[m.hex() for m in usb[u0:]]}')
@@ -784,22 +787,22 @@ def app_scenario(sym, t, mu, run, flash, trap, hw):
     check('pad released: every chord note ended', sorted(m[1] for m in notes(u0, 0x81)) == sorted(m[1] for m in chord),
           f'{[m.hex() for m in usb[u0:]]}')
     check('stopped: PLAY LED at its idle glow', led(LED_PLAY) < 8, led(LED_PLAY))
-    button(17)                                                     # STOP/PLAY
+    button(BTN['PLAY'])                                            # STOP/PLAY
     check('PLAY: playing (PLAY LED lit)', led(LED_PLAY) >= 8, led(LED_PLAY))
     n0 = looper_n()
-    button(18)                                                     # REC
+    button(BTN['REC'])                                             # REC
     check('REC while playing: recording (REC LED full)', led(LED_REC) == 32, led(LED_REC))
     key(14, True); passes(3); key(14, False); passes(3)
     check(f'a note played while recording is in the looper ({looper_n() - n0} events added)', looper_n() >= n0 + 2,
           looper_n())
     ops0 = flash.ops
-    button(17)                                                     # stop: recording ends, the pattern is saved
+    button(BTN['PLAY'])                                            # stop: recording ends, the pattern is saved
     passes(40)
     stored = run(sym['storage_len'], (2,)) if 'storage_len' in sym else -1   # STORAGE_SLOT_PATTERN0
     check(f'STOP: recording off, the pattern written to its flash slot ({stored} bytes, {flash.ops - ops0} flash '
           'operations, all inside the storage region)', led(LED_REC) < 8 and stored > 0 and not trap, '; '.join(trap))
     n_saved = looper_n()
-    button(8)                                                      # BANK: the pads are the pattern slots
+    button(BTN['BANK'])                                            # BANK: the pads are the pattern slots
     pad(1, True); pad(1, False); passes(4)                         # stopped: switch to pattern 2 at once (empty)
     empty = looper_n()
     pad(0, True); pad(0, False); passes(4)                         # back to pattern 1: loaded from its flash slot
@@ -809,8 +812,8 @@ def app_scenario(sym, t, mu, run, flash, trap, hw):
     # to the glide depth (1 semitone of the 2-semitone bend range: -4096), no jump (the emulated USB host takes a
     # message about every 20 ms, so steps here are coarser than on a real host: test_app's t_glide_smooth measures
     # those), a slow wow riding on it; released, it eases back exactly to the centre
-    button(8)                                                      # pads back to chords
-    button(17)                                                     # PLAY
+    button(BTN['BANK'])                                            # pads back to chords
+    button(BTN['PLAY'])                                            # PLAY
     mn, ctr, mx = struct.unpack('<3H', mu.mem_read(sym['g_wheel_cal'] + 6, 6))
     value = lambda m: (m[1] | m[2] << 7) - 8192
 
@@ -830,7 +833,7 @@ def app_scenario(sym, t, mu, run, flash, trap, hw):
     check(f'mod wheel released: the glide eases back, pitch bend exactly at the centre ({len(rise)} bends)',
           rise and rise[-1] == 0 and not trap, rise[-4:])
     for mux in range(8): hw['adc'].pop((5, mux), None)
-    button(17)                                                     # STOP
+    button(BTN['PLAY'])                                            # STOP
     for h in hooks: mu.hook_del(h)
     hw['dma_done'] = False
 

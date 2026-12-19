@@ -1,7 +1,7 @@
 /* OPEN MPK4, Plus II port: what differs on the Akai MPK mini Plus II (model AD43). board.h includes this when the
  * build defines BOARD_PLUS2 (make BOARD=plus2); the Mini IV build never sees it. Every number is from Akai's stock
- * 1.14 image; pins, stock addresses and what is still a GUESS: docs/hardware/plus2-hardware-map.md. Nothing here has
- * been checked on a unit yet: probe mode (probe.h, docs/plus2-tuning.md) collects the data that settles the guesses. */
+ * 1.14 image; pins, stock addresses and what is still a GUESS: docs/hardware/plus2-hardware-map.md. Keys, buttons,
+ * pads, knobs, wheels and the encoder were checked on MB's unit in probe run 20261219-223831 (docs/plus2-tuning.md). */
 #pragma once
 #define BOARD_NAME "PLUS2"
 
@@ -10,7 +10,7 @@
  * Rows 10-12: buttons, idx (row - 10) * 8 + column. board.h calls the rows "lines". */
 #define MX_LINES 13
 #define MX_BTN_LINE0 10
-#define MX_KEY(pos) (pos)            /* GUESS: position 0 is the lowest C, no reversal (stock 0x0800D50C) */
+#define MX_KEY(pos) (pos)            /* measured: position 0 is the lowest C, 0-36 in order, no reversal */
 
 /* ---- LEDs: 64-bit shift-register chain (SPI1, active low), enable on PB9, one LED driven by PB7 (index 64).
  * SHIFT and LOOP are chain LEDs here (the Mini IV drives them from pins). */
