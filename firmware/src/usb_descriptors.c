@@ -7,7 +7,7 @@ enum { STR_LANG, STR_MANUFACTURER, STR_PRODUCT, STR_SERIAL, STR_PORT };
 static const tusb_desc_device_t dev = {
     .bLength = sizeof(tusb_desc_device_t), .bDescriptorType = TUSB_DESC_DEVICE, .bcdUSB = 0x0200,
     .bMaxPacketSize0 = CFG_TUD_ENDPOINT0_SIZE,
-    .idVendor = 0x09E8, .idProduct = 0x005D, .bcdDevice = FW_VERSION_BCD,
+    .idVendor = 0x09E8, .idProduct = USB_PID, .bcdDevice = FW_VERSION_BCD,
     .iManufacturer = STR_MANUFACTURER, .iProduct = STR_PRODUCT, .iSerialNumber = STR_SERIAL, .bNumConfigurations = 1 };
 uint8_t const *tud_descriptor_device_cb(void) { return (uint8_t const *)&dev; }
 
@@ -41,8 +41,8 @@ uint16_t const *tud_descriptor_string_cb(uint8_t idx, uint16_t langid)
     const char *s;
     switch (idx) {
     case STR_LANG: buf[1] = 0x0409; buf[0] = (uint16_t)((TUSB_DESC_STRING << 8) | 4); return buf;
-    case STR_MANUFACTURER: s = "OPEN MPK4"; break;
-    case STR_PRODUCT: s = "OPEN MPK4"; break;
+    case STR_MANUFACTURER: s = USB_NAME; break;
+    case STR_PRODUCT: s = USB_NAME; break;
     case STR_SERIAL: unit_serial(sn); s = sn; break;       /* the unit's own serial, as stock */
     case STR_PORT: s = "MIDI Port"; break;
     default: return NULL;

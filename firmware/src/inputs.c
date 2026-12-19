@@ -3,10 +3,18 @@
 #include "board.h"
 #include <stdlib.h>
 
+#ifndef BOARD_PLUS2
 const char *const BTN_NAMES[N_BUTTONS] = {
     "OCT-", "OCT+", "ARP", "LATCH", "NOTE RPT", "TAP", "", "",
     "BANK", "-", "+", "SHIFT", "PLUG/DAW", "UNDO", "ENC PUSH", "",
     "LOOP", "STOP/PLAY", "REC", "OVERDUB", "", "", "", "" };
+#else
+/* Plus II: idx 11-14 from the stock image, the rest are GUESSES in the Mini IV order (plus2-hardware-map.md section 3) */
+const char *const BTN_NAMES[N_BUTTONS] = {
+    "OCT-", "OCT+", "ARP", "LATCH", "NOTE RPT", "TAP", "", "",
+    "BANK", "-", "+", "SHIFT", "PLUG/DAW", "UNDO", "ENC PUSH", "",
+    "LOOP", "STOP/PLAY", "REC", "OVERDUB", "CHORDS", "SCALES", "", "" };
+#endif
 
 /* ---------------- event queue */
 #define EVQ 64
@@ -58,13 +66,13 @@ static void handle_matrix(const mx_event_t *e)
     for (int bit = 0; bit < 8; bit++) {
         if (!(e->changed >> bit & 1)) continue;
         bool closed = e->bits >> bit & 1;
-        if (e->line >= 8) {
-            int b = (e->line - 8) * 8 + bit;
+        if (e->line >= MX_BTN_LINE0) {
+            int b = (e->line - MX_BTN_LINE0) * 8 + bit;
             if (closed) { btn[b].closed = true; btn[b].t = g_ms; }
             else { if (btn[b].down) emit(EV_BTN_UP, (uint8_t)b, 0, 0, 0); btn[b].closed = btn[b].down = false; }
             continue;
         }
-        int key = 27 - ((e->line >> 1) * 8 + bit);
+        int key = MX_KEY((e->line >> 1) * 8 + bit);
         if (key < 0 || key >= N_KEYS) continue;
         uint8_t c = (uint8_t)(1u << (e->line & 1)), other = (uint8_t)(c ^ 3);
         if (closed) {

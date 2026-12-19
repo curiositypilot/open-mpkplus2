@@ -4,3 +4,4 @@ __pycache__/
 *.pyc
 # your program backups (tools/mpk4_backup.py)
 backup/
+firmware/build-plus2*/

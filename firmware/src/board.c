@@ -34,10 +34,12 @@ static volatile uint8_t mx_head, mx_tail;
 static volatile uint32_t mx_drop;
 static volatile uint8_t mx_state[MX_LINES];
 static uint8_t mx_line;
+#ifndef BOARD_PLUS2
 /* in RAM (.data), not .rodata: the tick reads it while the flash is busy */
 static const struct { gpio_type *g; uint8_t pin; } MX_DRIVE[MX_LINES] __attribute__((section(".data.MX_DRIVE"))) = {
     { GPIOC, 0 }, { GPIOC, 1 }, { GPIOC, 2 }, { GPIOC, 3 }, { GPIOC, 4 }, { GPIOC, 5 }, { GPIOC, 6 }, { GPIOC, 7 },
     { GPIOF, 6 }, { GPIOF, 7 }, { GPIOD, 2 } };
+#endif
 
 bool matrix_pop(mx_event_t *e)
 {
@@ -48,6 +50,7 @@ bool matrix_pop(mx_event_t *e)
 uint8_t matrix_state(int line) { return line >= 0 && line < MX_LINES ? mx_state[line] : 0; }
 uint32_t matrix_dropped(void) { return mx_drop; }
 
+#ifndef BOARD_PLUS2
 ISR_INLINE void mx_all_high(void)
 {
     GPIOC->scr = 0x00FF; HI(GPIOF, 6); HI(GPIOF, 7); HI(GPIOD, 2);
@@ -75,6 +78,37 @@ static void matrix_init(void)
     for (int p = 8; p < 16; p++) pin_mode(GPIOC, p, IN, NOPULL);   /* external pull-ups, as stock */
     LO(MX_DRIVE[0].g, MX_DRIVE[0].pin);
 }
+#else
+/* Plus II: the row is a 4-bit address (PC13, PC14, PC15, PD2 = bit 0..3), the sense lines are PC0-7 (stock scan
+ * 0x0800D42A, one row per 20 us; hardware map section 3). scr: low half sets, high half clears, in one write. */
+ISR_INLINE void mx_select(uint8_t row)
+{
+    GPIOC->scr = ((uint32_t)(row & 7u) << 13) | ((uint32_t)(~row & 7u) << 29);
+    GPIOD->scr = (row & 8u) ? 1u << 2 : 1u << 18;
+}
+
+ISR_INLINE void matrix_step(void)
+{
+    uint8_t bits = (uint8_t)~GPIOC->idt;                 /* sense lines are active low: 1 = closed */
+    uint8_t ch = bits ^ mx_state[mx_line];
+    if (ch) {
+        mx_state[mx_line] = bits;
+        uint8_t nh = (uint8_t)((mx_head + 1) % MXQ);
+        if (nh != mx_tail) { mxq[mx_head] = (mx_event_t){ mx_line, bits, ch, g_ticks }; mx_head = nh; }
+        else mx_drop++;
+    }
+    mx_line = (uint8_t)((mx_line + 1) % MX_LINES);
+    mx_select(mx_line);
+}
+
+static void matrix_init(void)
+{
+    mx_select(0);
+    for (int p = 13; p < 16; p++) pin_mode(GPIOC, p, OUT, PULLUP);   /* pulls as stock */
+    pin_mode(GPIOD, 2, OUT, PULLUP);
+    for (int p = 0; p < 8; p++) pin_mode(GPIOC, p, IN, NOPULL);      /* no internal pull, as stock */
+}
+#endif
 
 /* ------------------------------------------------------------------ ADC1 IN0..5 + mux on PB0..2 (stock 0801dbaa / 0801dde4)
  * One 6-channel scan per mux position, DMA1 ch2, one block per 100 us (five 20 us ticks):
@@ -89,10 +123,18 @@ static volatile uint16_t adc_dma[ADC_CH];
 static volatile uint16_t adc_val[ADC_CH][MUX_N];
 static uint8_t mux_addr;
 static volatile uint32_t adc_nblk;
+#ifdef BOARD_PLUS2
+/* mux slot tables from the Plus II stock image (plus2-hardware-map.md section 4). Which panel knob / pad each entry
+ * is, is a GUESS until probe data says so. */
+static const uint8_t KNOB_A_MUX[8] = { 0, 3, 2, 1, 7, 5, 6, 4 };   /* table 0x080307F8 - 8, PA2 */
+static const uint8_t KNOB_B_MUX[8] = { 5, 3, 0, 1, 4, 6, 7, 2 };   /* table 0x08030800 - 16, PA3 */
+static const uint8_t PAD_SLOT[8]   = { 5, 6, 0, 2, 4, 3, 1, 7 };   /* table 0x08030850: slot >> 2 = PA0/PA1, & 3 = mux */
+#else
 /* mux slot tables from the stock image (hardware map section 4) */
 static const uint8_t KNOB_A_MUX[8] = { 1, 4, 7, 0, 2, 6, 5, 3 };   /* table 0x0802D75C - 8, PA2 */
 static const uint8_t KNOB_B_MUX[8] = { 5, 3, 2, 4, 7, 0, 1, 6 };   /* table 0x0802D764 - 16, PA3 */
 static const uint8_t PAD_SLOT[8]   = { 3, 2, 4, 0, 1, 6, 5, 7 };   /* table 0x0802D7E4: slot >> 2 = PA0/PA1, & 3 = mux */
+#endif
 
 uint16_t adc_raw(int ch, int mux) { return adc_val[ch % ADC_CH][mux & 7]; }
 uint32_t adc_blocks(void) { return adc_nblk; }
@@ -100,7 +142,7 @@ uint16_t knob_a(int k)  { return adc_val[2][KNOB_A_MUX[k & 7]]; }
 uint16_t knob_b(int k)  { return adc_val[3][KNOB_B_MUX[k & 7]]; }
 uint16_t pad_raw(int p) { uint8_t s = PAD_SLOT[p & 7]; return adc_val[s >> 2][s & 3]; }
 uint16_t wheel_raw(int w) { return adc_val[w == WHEEL_PITCH ? 4 : 5][0]; }
-bool pedal_level(void) { return (GPIOA->idt >> 7) & 1; }
+bool pedal_level(void) { return (GPIOA->idt >> PEDAL_PIN) & 1; }
 
 ISR_INLINE void adc_start_block(void)
 {
@@ -172,6 +214,19 @@ static inline void timed_irq_on(uint32_t m) { __set_PRIMASK(m); }
 #include "timed.h"
 
 /* ------------------------------------------------------------------ LED map (hardware map section 6) */
+#ifdef BOARD_PLUS2
+/* Plus II (plus2-hardware-map.md section 6). GUESS: the first 8 RGB objects are pads 1-8 as red, green, blue. */
+const uint8_t PAD_LEDS[8][3] = {
+    { 0x08, 0x09, 0x0A }, { 0x0B, 0x0C, 0x0D }, { 0x1B, 0x1C, 0x1D }, { 0x18, 0x19, 0x1A },
+    { 0x0E, 0x0F, 0x10 }, { 0x11, 0x12, 0x13 }, { 0x14, 0x15, 0x16 }, { 0x17, 0x1E, 0x1F } };
+const uint8_t BTN_LEDS[24][2] = {                /* stock factory-test table 0x20000E68 */
+    { 0x03, NO_LED }, { 0x07, NO_LED }, { 0x06, NO_LED }, { 0x05, NO_LED }, { 0x04, NO_LED }, { 0x02, NO_LED },
+    { NO_LED, NO_LED }, { NO_LED, NO_LED },
+    { 0x01, NO_LED }, { 0x3E, 0x00 }, { 0x3F, NO_LED }, { LED_SHIFT, NO_LED }, { 0x29, 0x28 }, { 0x38, NO_LED },
+    { NO_LED, NO_LED }, { NO_LED, NO_LED },
+    { LED_LOOP, NO_LED }, { 0x3B, NO_LED }, { 0x3A, NO_LED }, { 0x39, NO_LED },
+    { 0x30, NO_LED }, { LED_GPIO, NO_LED }, { NO_LED, NO_LED }, { NO_LED, NO_LED } };
+#else
 const uint8_t PAD_LEDS[8][3] = {                 /* chain bits in the stock pad-object order: red, green, blue */
     { 0x10, 0x11, 0x12 }, { 0x09, 0x0A, 0x0B }, { 0x13, 0x14, 0x15 }, { 0x16, 0x17, 0x08 },
     { 0x0C, 0x0D, 0x0E }, { 0x0F, 0x00, 0x01 }, { 0x02, 0x03, 0x04 }, { 0x05, 0x06, 0x07 } };
@@ -182,6 +237,7 @@ const uint8_t BTN_LEDS[24][2] = {
     { NO_LED, NO_LED }, { NO_LED, NO_LED },
     { LED_LOOP, NO_LED }, { 0x23, NO_LED }, { 0x22, NO_LED }, { 0x21, NO_LED },
     { NO_LED, NO_LED }, { NO_LED, NO_LED }, { NO_LED, NO_LED }, { NO_LED, NO_LED } };
+#endif
 
 /* ------------------------------------------------------------------ LED chain on SPI1 + DMA1 ch3 (stock 0801e218 / 0801bb52)
  * 5 bytes per frame, LED bit n = byte n >> 3, bit n & 7, 0 = on. Software PWM: 32 frames, one frame per 200 us. */
@@ -213,8 +269,12 @@ ISR_INLINE void led_start_frame(void)
     DMA1->clr = DMA1_FDT3_FLAG | DMA1_GL3_FLAG;
     DMA1_CHANNEL3->dtcnt = sizeof led_tx;
     DMA1_CHANNEL3->ctrl_bit.chen = 1;
+#ifdef BOARD_PLUS2
+    if (led_frame < led_now(LED_GPIO))  HI(GPIOB, 7); else LO(GPIOB, 7);   /* the one GPIO LED: high = on */
+#else
     if (led_frame < led_now(LED_SHIFT)) HI(GPIOB, 9); else LO(GPIOB, 9);   /* GPIO LEDs: high = on (stock tables) */
     if (led_frame < led_now(LED_LOOP))  HI(GPIOB, 7); else LO(GPIOB, 7);
+#endif
 }
 
 ISR_INLINE void led_step(void)
@@ -240,15 +300,17 @@ ISR_INLINE void led_beat_now(void)
 static void led_init(void)
 {
     pin_mode(GPIOB, 4, OUT, PULLUP); HI(GPIOB, 4);
-    pin_mode(GPIOB, 8, OUT, PULLDOWN); LO(GPIOB, 8);       /* chain enable: low until the chain holds all-off */
+    pin_mode(GPIOB, LED_EN_PIN, OUT, PULLDOWN); LO(GPIOB, LED_EN_PIN);   /* chain enable: low until the chain holds all-off */
+#ifndef BOARD_PLUS2
     pin_mode(GPIOB, 9, OUT, PULLUP); LO(GPIOB, 9);
+#endif
     pin_mode(GPIOB, 7, OUT, PULLUP); LO(GPIOB, 7);
     pin_af(GPIOB, 3, GPIO_MUX_5, PULLUP); pin_af(GPIOB, 5, GPIO_MUX_5, PULLUP);   /* pulls as stock */
     crm_periph_clock_enable(CRM_SPI1_PERIPH_CLOCK, TRUE);
     spi_init_type s;
     spi_default_para_init(&s);
     s.transmission_mode = SPI_TRANSMIT_HALF_DUPLEX_TX; s.master_slave_mode = SPI_MODE_MASTER;
-    s.mclk_freq_division = SPI_MCLK_DIV_64; s.first_bit_transmission = SPI_FIRST_BIT_MSB;
+    s.mclk_freq_division = LED_SPI_DIV; s.first_bit_transmission = SPI_FIRST_BIT_MSB;
     s.frame_bit_num = SPI_FRAME_8BIT; s.clock_polarity = SPI_CLOCK_POLARITY_LOW; s.clock_phase = SPI_CLOCK_PHASE_1EDGE;
     s.cs_mode_selection = SPI_CS_SOFTWARE_MODE;
     spi_init(SPI1, &s);
@@ -265,7 +327,7 @@ static void led_init(void)
     led_start_frame();                                      /* all levels are 0: shift out all-off, then latch */
     while (!(DMA1->sts & DMA1_FDT3_FLAG) || SPI1->sts_bit.bf) { }
     HI(GPIOB, 4);
-    HI(GPIOB, 8);
+    HI(GPIOB, LED_EN_PIN);
 }
 
 /* ------------------------------------------------------------------ LCD on SPI2 + DMA1 ch1 (stock 0801d97a / 0801caa8) */
@@ -377,11 +439,11 @@ static void lcd_init(void)
 static uint8_t enc_prev, enc_moves;
 static volatile int32_t enc_cnt;
 int32_t enc_count(void) { return enc_cnt; }
-uint8_t enc_ab(void) { return (uint8_t)((GPIOF->idt >> 4) & 3); }
+uint8_t enc_ab(void) { return ENC_AB_RAW(); }
 
 ISR_INLINE void enc_step(void)
 {
-    uint8_t s = (uint8_t)((GPIOF->idt >> 4) & 3);
+    uint8_t s = ENC_AB_RAW();
     if (s == enc_prev) return;
     enc_moves++;
     if (s == 3) {                                           /* detent: direction from the state before it */
@@ -436,8 +498,15 @@ void board_init(void)
     crm_periph_clock_enable(CRM_GPIOF_PERIPH_CLOCK, TRUE); crm_periph_clock_enable(CRM_DMA1_PERIPH_CLOCK, TRUE);
     dmamux_enable(DMA1, TRUE);
     matrix_init();
+#ifdef BOARD_PLUS2
+    pin_mode(GPIOA, 6, IN, PULLUP);                          /* sustain pedal */
+    LO(GPIOA, 7); pin_mode(GPIOA, 7, OUT, PULLUP);           /* GATE out: off */
+    HI(GPIOC, 11); pin_mode(GPIOC, 11, OUT, PULLUP);         /* CV DAC chip select: idle, the DAC is not driven yet */
+    pin_mode(GPIOC, 8, IN, PULLUP); pin_mode(GPIOC, 9, IN, PULLUP);   /* encoder A/B */
+#else
     pin_mode(GPIOA, 7, IN, PULLUP);                          /* sustain pedal */
     pin_mode(GPIOF, 4, IN, PULLUP); pin_mode(GPIOF, 5, IN, PULLUP);   /* encoder A/B */
+#endif
     enc_prev = enc_ab();
     adc_init();
     led_init();

@@ -28,10 +28,16 @@ import argparse, hashlib, os, struct, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import mpk4_layout as L  # noqa: E402
 
-DATA = (L.APP_VALID[1] + 1, L.PROTECTED[0])   # 0x39000-0x3EFFF
+DATA = (L.APP_VALID[1] + 1, L.PROTECTED[0])   # 0x39000-0x3EFFF (Mini IV; kept for callers that read it)
+
+
+def data_range():
+    """The app data pages of the selected board: from above the app-valid sector to the settings backup."""
+    return (L.APP_VALID[1] + 1, L.PROTECTED[0])
 
 
 def build(stock, app, version, data=None, storage=None):
+    DATA = data_range()
     errs = L.validate(stock)
     if errs: raise ValueError('stock image rejected: ' + '; '.join(errs))
     app_max = (L.APP_VALID[0] & ~(L.PKT - 1)) - L.APP     # keep the packet holding the app-valid bytes free
@@ -77,7 +83,9 @@ def main():
                     help='the firmware storage region, absolute hex addresses (linker symbols __storage_start/end)')
     ap.add_argument('--app-package', action='store_true', help='write an app package (no stock image needed)')
     ap.add_argument('--find-stock', action='store_true', help='report the stock image the lookup finds and exit')
+    L.add_board_arg(ap)
     a = ap.parse_args()
+    L.use_board(a.board)
     try:
         if a.find_stock:
             found = L.find_stock(a.stock)

@@ -192,9 +192,15 @@ static void draw_matrix(void)
 {
     for (int l = 0; l < MX_LINES; l++) {
         uint8_t st = matrix_state(l);
+#ifdef BOARD_PLUS2
+        for (int b = 0; b < 8; b++) gfx_rect(3 + l * 6, 11 + b * 7, 5, 6, st >> b & 1 ? T->accent : T->line);
+    }
+    gfx_text("R0-9 KEYS 10-12 BTN", 3, 67, T->dim, 1);
+#else
         for (int b = 0; b < 8; b++) gfx_rect(3 + l * 7, 11 + b * 7, 6, 6, st >> b & 1 ? T->accent : T->line);
     }
     gfx_text("L0-7 KEYS 8-10 BTN", 3, 67, T->dim, 1);
+#endif
     int y = 11;
     TXT(84, y, T->ink, "ENC %ld AB %d", (long)enc_total, enc_ab()); y += 8;
     TXT(84, y, T->ink, "PUSH %d SHIFT %d", button_down(BTN_ENC_PUSH), button_down(BTN_SHIFT)); y += 8;

@@ -5,6 +5,7 @@
 #include "app.h"
 #include "diag.h"
 #include "storage.h"
+#include "probe.h"
 
 void usb_init(void);
 
@@ -12,6 +13,9 @@ int main(void)
 {
     bool hext = clock_init();
     board_init();
+#ifdef PROBE_MODE
+    if (probe_wanted()) probe_run(false);        /* raw data grabber (probe.h); never returns, unplug to leave */
+#endif
     inputs_init();
     app_init(hext);
     usb_init();
@@ -19,6 +23,9 @@ int main(void)
     for (;;) {
         wdt_feed();
         midi_poll_in();
+#ifdef PROBE_MODE
+        if (probe_requested()) probe_run(true);  /* asked for by SysEx (probe.h); never returns */
+#endif
         inputs_poll();
         app_poll();                              /* runs tud_task through the engine's MIDI flush (midi.h) */
         uint32_t c1 = cycles();

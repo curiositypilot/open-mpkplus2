@@ -82,9 +82,9 @@ def _ldr_literal(img, addr):
     hw = struct.unpack_from('<H', img, o)[0]
     if hw & 0xF800 == 0x4800:
         la = ((addr + 4) & ~3) + (hw & 0xFF) * 4
-    elif hw == 0xF8DF:
+    elif hw & 0xFF7F == 0xF85F:                      # ldr.w rX, [pc, #+-imm12]
         hw2 = struct.unpack_from('<H', img, o + 2)[0]
-        la = ((addr + 4) & ~3) + (hw2 & 0xFFF)
+        la = ((addr + 4) & ~3) + ((hw2 & 0xFFF) if hw & 0x0080 else -(hw2 & 0xFFF))
     else:
         raise ValueError(f'no PC-relative LDR at {addr:#010x} ({hw:#06x})')
     return struct.unpack_from('<I', img, la - BASE)[0]
@@ -110,19 +110,19 @@ def validate(img, allow_layout=None):
         return [f'image must be exactly {IMG_SIZE} bytes, got {len(img)}']
     h = boot_hash(img)
     if h not in KNOWN_STOCK_BOOT:
-        errs.append('0x0000-0xBFFF is not a genuine Akai bootloader + staged copy (sha256 mismatch)')
+        errs.append(f'0x0000-0x{STAGE[1] - 1:04X} is not a genuine Akai bootloader + staged copy (sha256 mismatch)')
     if img[BOOT[0]:BOOT[1]] != img[STAGE[0]:STAGE[1]]:
-        errs.append('staged slot 0x6000-0xBFFF differs from the bootloader: the stock app would copy it over '
+        errs.append(f'staged slot 0x{STAGE[0]:04X}-0x{STAGE[1] - 1:04X} differs from the bootloader: the stock app would copy it over '
                     'the bootloader (brick)')
     if img[VIDPID:VIDPID + 4] != struct.pack('>HH', VID, PID):
         errs.append(f'trailer VID/PID is {img[VIDPID:VIDPID + 4].hex()}, expected {VID:04x}{PID:04x}')
     if 0xFF in img[VERSION[0]:VERSION[1] + 1]:
         errs.append('version bytes 0x3FFF6/7 are 0xFF (the app treats the settings page as blank, C4 readback fails)')
     if 0xFF in (img[APP_VALID[0]], img[APP_VALID[1]]):
-        errs.append('app-valid bytes 0x38FFE/0x38FFF are 0xFF: the bootloader would never start the app')
+        errs.append(f'app-valid bytes 0x{APP_VALID[0]:05X}/0x{APP_VALID[1]:05X} are 0xFF: the bootloader would never start the app')
     if allow_layout is not None and img[LAYOUT_BYTE] != allow_layout:
         errs.append(f'layout byte {img[LAYOUT_BYTE]:#04x} != {allow_layout:#04x}: the device settings at '
-                    f'0x3F82C-0x3FFEF would be replaced by the image defaults')
+                    f'0x{LAST_PAGE + PRESERVE_ALWAYS:05X}-0x3FFEF would be replaced by the image defaults')
     sp, rv = struct.unpack_from('<II', img, APP)
     if not (SRAM[0] < sp <= SRAM[1] and sp % 8 == 0):
         errs.append(f'app initial SP {sp:#x} outside SRAM')
@@ -261,3 +261,77 @@ def unpack_app(data):
     if len(app) != n: raise ValueError(f'app package truncated or padded: {len(app)} app bytes, footer says {n}')
     if hashlib.sha256(app).digest() != digest: raise ValueError('app package damaged: sha256 of the app does not match')
     return app, (vmaj, vmin), (lo, hi)
+
+
+# ------------------------------------------------------------------ boards
+# Everything above is the MPK mini IV, as upstream wrote it. This fork also runs on the MPK mini Plus II (model AD43,
+# USB 09E8:0003): the same protocol, different numbers. use_board() swaps this module's constants, so every function
+# here and every tool that reads them through the module (mkimage, mpk4_flash, selftest) follows the selected board.
+# The board comes from the tools' --board option or the OPENMPK_BOARD environment variable (firmware/Makefile exports
+# it); the default is mini4. Plus II numbers: docs/hardware/plus2-hardware-map.md section 10; the stock-bootloader
+# evidence behind each one is in tools/plus2_layout.py, which checks them against the stock image on its own.
+FW_STORAGE = (0x2C000, 0x38800)   # the firmware's storage region (firmware/ld/app.ld), image offsets
+FW_NAME = 'openmpk4'              # firmware/build*/<name>.bin
+BOARD = 'mini4'
+_BOARD_KEYS = ('BOOT', 'STAGE', 'BOOT_MARKER', 'STAGE_MARKER', 'APP', 'ERASE', 'WRITE_MIN', 'WRITE_MAX', 'PROTECTED',
+               'LAST_PAGE', 'TAIL_PKT', 'APP_VALID', 'APP_VALID_SECTOR', 'PRESERVE_ALWAYS', 'PRESERVE_IF_LAYOUT',
+               'LAYOUT_BYTE', 'VIDPID', 'VERSION', 'CHECKSUM', 'VID', 'PID', 'PRODUCT_NAMES', 'SRAM', 'KNOWN_STOCK_BOOT',
+               'STOCK_NAME', 'KNOWN_STOCK_IMAGE', 'SYSEX_ENTER_UPDATE', 'EVIDENCE', 'FW_STORAGE', 'FW_NAME')
+BOARDS = {'mini4': {k: globals()[k] for k in _BOARD_KEYS}}
+BOARDS['mini4']['MODEL'] = 'MPK mini IV'
+BOARDS['plus2'] = dict(
+    BOARDS['mini4'],
+    MODEL='MPK mini Plus II',
+    BOOT=(0x1000, 0x7000),            # 0x0000-0x0FFF is a first-stage loader; the Akai bootloader starts at 0x1000
+    STAGE=(0x7000, 0xD000),
+    BOOT_MARKER=0x6FFF, STAGE_MARKER=0xCFFF,
+    APP=0xD000,
+    ERASE=(0x7000, 0x3F000),
+    WRITE_MIN=0x7000,
+    APP_VALID=(0x36FFE, 0x36FFF),
+    APP_VALID_SECTOR=(0x36800, 0x37000),
+    PRESERVE_ALWAYS=0x3C,             # 60 header bytes kept from the device (bootloader cmp r3, #0x3C at 0x080049BE)
+    PRESERVE_IF_LAYOUT=(0x3C, 0x7F0),
+    PID=0x0003,
+    PRODUCT_NAMES=('MPK mini Plus II', 'OPEN MPK P2'),
+    # sha256 of image[0:0xD000] (first stage + bootloader + staged copy) of Akai's v1.14 image
+    KNOWN_STOCK_BOOT={'de23cb0f65b0b9a530c5fe4086cd03b44472f64d3bd4e1fed6c149afb997c590': 'v1.14'},
+    STOCK_NAME='MPKminiPlusII_v1.14_stock.bin',
+    # Akai's own update file AD43_ICYH114M11_Y1-14_04dc.bin; never distributed by this project
+    KNOWN_STOCK_IMAGE={'8a3ff428616123b1bef4dac12117d8b727485ae8936b075f7a87ba2a5014c8dc': 'v1.14'},
+    SYSEX_ENTER_UPDATE=bytes([0xF0, 0x47, 0x00, 0x03, 0x74, 0x00, 0x00, 0xF7]),
+    EVIDENCE={
+        'erase_start': (0x08004842, BASE + 0x7000),
+        'erase_end': (0x08004844, BASE + 0x3F000),
+        'write_min': (0x080048A2, BASE + 0x7000),
+        'write_max': (0x080048AA, BASE + 0x40000),
+        'direct_write_end': (0x08004900, BASE + 0x3F000),
+        'stage_page': (0x08004950, BASE + 0x3F800),
+        'tail_packet': (0x0800496A, BASE + 0x3FFF0),
+        'preserve_tail': (0x080049DA, BASE + 0x3F800 + 0x3C),
+        'layout_byte': (0x080049C6, BASE + 0x3FFF5),
+        'app_valid_lo': (0x08004F5A, BASE + 0x36FFE),
+        'app_reset_vector': (0x08004FC8, BASE + 0xD000 + 4),
+        'marker_live': (0x08004A76, BASE + 0x6FFF),
+        'marker_staged': (0x08004A78, BASE + 0xCFFF),
+    },
+    FW_STORAGE=(0x2B000, 0x36800),    # firmware/ld/app_plus2.ld: below the app-valid sector
+    FW_NAME='openmpk-plus2',
+)
+MODEL = 'MPK mini IV'
+
+
+def use_board(name):
+    """Make `name` ('mini4' or 'plus2') the board every constant and function of this module describes."""
+    if name not in BOARDS: raise ValueError(f'unknown board {name!r} (known: {", ".join(BOARDS)})')
+    globals().update(BOARDS[name], BOARD=name)
+
+
+def add_board_arg(ap):
+    """The --board option of the tools; apply_board_arg() applies it."""
+    ap.add_argument('--board', choices=sorted(BOARDS), default=os.environ.get('OPENMPK_BOARD') or 'mini4',
+                    help='the hardware: mini4 (MPK mini IV, default) or plus2 (MPK mini Plus II); '
+                         'default from $OPENMPK_BOARD')
+
+
+if os.environ.get('OPENMPK_BOARD'): use_board(os.environ['OPENMPK_BOARD'])

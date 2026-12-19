@@ -5,6 +5,7 @@
 #include "tusb.h"
 #include "device/usbd_pvt.h"                     /* usbd_edpt_busy: is the MIDI IN endpoint still sending */
 #include "storage.h"
+#include "probe.h"
 #include "at32f402_405.h"
 #include <string.h>
 
@@ -245,7 +246,7 @@ static void identity_reply(void)
 {
     /* stock layout (device-probe.md): 47 | family 5D 00 | member 19 00 | version 4 bytes | 4 x 00 | serial 16 */
     uint8_t m[48]; int k = 0;
-    static const uint8_t head[] = { 0xF0, 0x7E, 0x7F, 0x06, 0x02, 0x47, 0x5D, 0x00, 0x19, 0x00 };
+    static const uint8_t head[] = { 0xF0, 0x7E, 0x7F, 0x06, 0x02, 0x47, AKAI_PRODUCT, 0x00, 0x19, 0x00 };
     for (unsigned i = 0; i < sizeof head; i++) m[k++] = head[i];
     uint8_t maj = FW_VERSION_BCD >> 8, mnr = FW_VERSION_BCD & 0xFF;
     m[k++] = (uint8_t)((maj >> 4) * 10 + (maj & 15)); m[k++] = mnr >> 4; m[k++] = mnr & 15; m[k++] = 0;
@@ -302,9 +303,12 @@ static void sysex(const uint8_t *s, int n)
     /* universal identity request F0 7E <any id> 06 01 F7 */
     if (n == 6 && s[1] == 0x7E && s[3] == 0x06 && s[4] == 0x01) { identity_reply(); return; }
     /* Akai: F0 47 <dev, not checked, as stock> 5D 74 ... = reset into the bootloader's update mode */
-    if (n >= 5 && s[1] == 0x47 && s[3] == 0x5D && s[4] == 0x74) NVIC_SystemReset();
+    if (n >= 5 && s[1] == 0x47 && s[3] == AKAI_PRODUCT && s[4] == 0x74) NVIC_SystemReset();
     if (n == 5 && s[1] == 0x7D && s[2] == 0x4F && (s[3] == DBG_CMD_STORAGE_CHECK || s[3] == DBG_CMD_STORAGE_CLEAR))
         chk_start(s[3]);
+#ifdef PROBE_MODE
+    if (n == 6 && s[1] == 0x7D && s[2] == PROBE_SYSEX_ID0 && s[3] == PROBE_SYSEX_ID1 && s[4] == PROBE_CMD_ENTER) probe_request();
+#endif
 }
 
 void midi_poll_in(void)

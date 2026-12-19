@@ -4,7 +4,11 @@
 #include <stdint.h>
 #include <stdbool.h>
 
+#ifdef BOARD_PLUS2
+#define N_KEYS    37                 /* MPK mini Plus II */
+#else
 #define N_KEYS    25
+#endif
 #define N_BUTTONS 24                 /* idx = (line - 8) * 8 + bit, lines 8..10 */
 #define N_KNOBS   8
 #define N_PADS    8

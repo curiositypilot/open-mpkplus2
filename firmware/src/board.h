@@ -21,7 +21,20 @@ void board_init(void);
 void delay_ms(uint32_t ms);
 
 /* ---- key/button matrix: 11 drive lines (PC0-7, PF6, PF7, PD2) x 8 sense lines (PC8-15), raw events ---- */
+#ifdef BOARD_PLUS2
+#include "board_plus2.h"             /* MPK mini Plus II (make BOARD=plus2): its matrix, LED chain and pins */
+#else
 #define MX_LINES 11
+#define MX_BTN_LINE0 8               /* first button line; the lines below it are the keys, two contacts per key */
+#define MX_KEY(pos) (27 - (pos))     /* key index of matrix position (line >> 1) * 8 + bit */
+#define LED_EN_PIN 8                 /* PB8: LED chain enable */
+#define LED_SPI_DIV SPI_MCLK_DIV_64
+#define ENC_AB_RAW() ((uint8_t)((GPIOF->idt >> 4) & 3))
+#define PEDAL_PIN 7                  /* PA7 */
+#define AKAI_PRODUCT 0x5D            /* Akai SysEx product byte = low byte of the USB PID */
+#define USB_PID 0x005D
+#define USB_NAME "OPEN MPK4"
+#endif
 typedef struct { uint8_t line, bits, changed; uint32_t ts; } mx_event_t;   /* bits: 1 = closed */
 bool    matrix_pop(mx_event_t *e);
 uint8_t matrix_state(int line);
@@ -44,7 +57,9 @@ int32_t enc_count(void);
 uint8_t enc_ab(void);                /* raw PF5:PF4 */
 
 /* ---- LEDs: 40-bit shift-register chain (SPI1, active low) + SHIFT (PB9) + LOOP (PB7), 0..32 brightness ---- */
+#ifndef BOARD_PLUS2
 enum { LED_CHAIN_BITS = 40, LED_SHIFT = 40, LED_LOOP = 41, LED_COUNT = 42, LED_MAX = 32, NO_LED = 0xFF };
+#endif
 void led_set(int n, uint8_t level);
 void led_beat(int n, uint8_t level, uint8_t flash);   /* `flash` while the beat flash is on (timed.h), else `level` */
 /* hardware map section 6: each pad's red, green, blue chain bits; each button's LED (bicolour buttons: second colour
