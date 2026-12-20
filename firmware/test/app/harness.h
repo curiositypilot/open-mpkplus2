@@ -49,7 +49,8 @@ void h_run(uint32_t ms);                  /* passes_per_ms main-loop passes per 
 void h_key(int k, bool down);             /* velocity 100 */
 void h_btn(int b, bool down);
 void h_press(int b);                      /* down, 30 ms, up, 30 ms */
-void h_pad(int p, bool down);
+void h_pad(int p, bool down);             /* velocity 100 */
+void h_pad_v(int p, bool down, int vel);
 void h_release_all(void);                 /* every key, pad and button still down let go */
 void h_knob(int k, int ticks, int ms_per_tick);   /* a turn: `ticks` input-layer ticks, one every ms_per_tick */
 void h_enc(int d);

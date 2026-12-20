@@ -163,7 +163,12 @@ uint32_t inputs_idle_ms(void) { return held ? 0 : g_ms - t_motion; }
 void h_key(int k, bool down) { held += down ? 1 : -1; key_dn[k] = down; emit(down ? EV_KEY_ON : EV_KEY_OFF, (uint8_t)k, down ? 100 : 0, 0, 0); h_run(1); }
 void h_btn(int b, bool down) { held += down ? 1 : -1; btn_dn[b] = down; emit(down ? EV_BTN_DOWN : EV_BTN_UP, (uint8_t)b, 0, 0, 0); h_run(1); }
 void h_press(int b) { h_btn(b, true); h_run(30); h_btn(b, false); h_run(30); }
-void h_pad(int p, bool down) { held += down ? 1 : -1; pad_dn[p] = down; emit(down ? EV_PAD_ON : EV_PAD_OFF, (uint8_t)p, down ? 100 : 0, 0, 0); h_run(1); }
+void h_pad_v(int p, bool down, int vel)
+{
+    held += down ? 1 : -1; pad_dn[p] = down;
+    emit(down ? EV_PAD_ON : EV_PAD_OFF, (uint8_t)p, down ? (uint8_t)vel : 0, 0, 0); h_run(1);
+}
+void h_pad(int p, bool down) { h_pad_v(p, down, 100); }
 void h_release_all(void)
 {
     for (int k = 0; k < N_KEYS; k++) if (key_dn[k]) h_key(k, false);

@@ -207,6 +207,26 @@ Replaying the run through the same logic (pads 1–8 in order): the step-3 hits 
 every 2 ms at best, so the real unit sees a little more detail than this replay. The note also starts 16 ms sooner. Tune by
 playing: lower the last two `PADV_P` points if hard hits rarely reach 127, raise them if everything is loud.
 
+`make BOARD=plus2 test` replays those eight hits (`firmware/test/inputs/pad_hits.h`): through the input layer
+(`test_pads.c`: one note-on per hit at the velocities above, one note-off, no other pad) and then through the app
+(`t_pad_replay` in `test/app/test_app.c`: each pad's chord on the active track's channel at the hit's velocity, ended
+on release; from a fresh boot, on another track, back from bank B and after a power cycle).
+
+**Silent pads in the v2 hands-on check (2026-12-19).** Pads 1–8 sent nothing at 41–59 s and 254 s of the check log
+while keys played on channel 8. None of the pad causes holds up on the host: the recorded hits trigger (above), the
+app sends their chords on USB, and no stored setting silences them except `pad_mode` CC / PROGRAM, which would have
+sent CCs or program changes (there were none). The emulated normal image also played them. After the reflash of
+2026-12-20 the unit played all eight pads (29 hits, chords on channel 1, velocity 35–127), so the cause was the state
+stored on the unit from before the reflash, not the pad path. If it comes back, save the settings and pattern slots
+with the probe image before resetting, so the state can be replayed on the host.
+
+**The stray notes 88 and 100 (velocity 73, channel 8) at 89 s, and the bend on channel 10 from 87.6 s** came from
+another path: latched key voices, not pads. With LATCH on, a key chord latched on track 8 (channel 8) keeps sounding on
+channel 8 when the active track changes (BANK − / +); the wheels follow the new track at once (bend on channel 10 from
+87.6 s, a track on channel 10), and the next OCT − / OCT + re-voices the latched notes on their own channel, an
+octave apart. The host harness reproduces it: latched keys on track 8, BANK +, OCT − / OCT + give note-ons on
+channel 8 an octave apart while the bend moves to the new track's channel.
+
 ### Wheels
 
 The settings page of the 1.14 image carries the Mini IV numbers (1300 / 2048 / 3095), which reach full bend and

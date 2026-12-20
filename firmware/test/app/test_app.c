@@ -1498,6 +1498,54 @@ static void armed_start(int mode)
 }
 static void t_armed_start(void) { for (int m = AS_INT; m <= AS_ECHO; m++) armed_start(m); }
 
+/* ------------------------------------------------------------------ the recorded pad hits (task t_6ca09524)
+ * MB's v2 hands-on check (2026-12-19) heard no pads in bank A on HOME. The eight hits recorded on his unit
+ * (test/inputs/pad_hits.h), at the velocities the input layer gives them (test/inputs/test_pads.c), held as long as he
+ * held them: each must play its chord (pad_chord) on the active track's channel, every note at the hit's velocity, and
+ * end it when let go; from a fresh boot with nothing pressed first, on another track, after a trip to bank B, and after
+ * a power cycle with the settings kept. (The unit itself played them after the 2026-12-20 reflash: the silence came
+ * from the state it had stored, which this firmware no longer reaches; see the task's report.) */
+#include "../inputs/pad_hits.h"
+static void replay_hits(const char *when)
+{
+    int ch = L.trk[L.active].ch + 1, bad_ch = 0, bad_vel = 0, short_n = 0, left = 0;
+    for (int p = 0; p < N_PADS; p++) {
+        const pad_sample_t *s = PAD_HITS[p].s;
+        uint8_t chord[8], on[16]; int n = pad_chord(p, chord, NULL), k = 0;
+        int n0 = nmlog;
+        h_pad_v(p, true, PAD_HIT_VEL[p]); h_run(s[PAD_HITS[p].n - 1].ms - s[1].ms);
+        for (int i = n0; i < nmlog; i++) {
+            const mmsg_t *m = &MLOG[i];
+            if (m->out != OUT_USB_ || (m->b[0] & 0xF0) != 0x90 || !m->b[2]) continue;
+            if ((m->b[0] & 15) != ch - 1) bad_ch++;
+            if (m->b[2] != PAD_HIT_VEL[p]) bad_vel++;
+            if (k < 16) on[k++] = m->b[1];
+        }
+        short_n += n < 3 || !same_set(on, k, chord, n);
+        h_pad_v(p, false, 0); h_run(300);
+        left += stuck_notes();
+    }
+    printf("  pads 1-8 %s, channel %d: %d off the channel, %d off the velocity, %d not their chord, %d left on\n", when,
+           ch, bad_ch, bad_vel, short_n, left);
+    CHECK(bad_ch == 0 && bad_vel == 0 && short_n == 0 && left == 0);
+}
+static void t_pad_replay(void)
+{
+    h_boot(true);                                       /* HOME, bank A, no button pressed yet */
+    CHECK(!A.bank_slots && L.active == 0);
+    replay_hits("after a fresh boot");
+    h_press(BTN_PLUS); h_press(BTN_PLUS); h_run(100);   /* T3: the pads follow the active track */
+    CHECK(L.active == 2);
+    replay_hits("on T3");
+    h_press(BTN_BANK); h_run(100); CHECK(A.bank_slots);
+    h_press(BTN_BANK); h_run(100); CHECK(!A.bank_slots);
+    replay_hits("back from bank B");
+    h_run(61000);                                       /* saved; then the power cycled with the flash kept */
+    h_boot(false);
+    CHECK(!A.bank_slots);
+    replay_hits("after a power cycle");
+}
+
 int main(void)
 {
     RUN(t_boot);
@@ -1532,6 +1580,7 @@ int main(void)
     RUN(t_track_sound);
     RUN(t_debug_stream);
     RUN(t_stock_note_map);
+    RUN(t_pad_replay);
     RUN(t_latch);
     for (live_param = 0; live_param < sizeof PARAM / sizeof PARAM[0]; live_param++) run(PARAM[live_param].name, t_live_setting);
     RUN(t_live_arp);
