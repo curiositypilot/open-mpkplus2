@@ -790,6 +790,34 @@ static void t_glide_smooth(void)
     CHECK(stuck_notes() == 0);
 }
 
+/* v2 hands-on check (2026-12-20): the mod wheel back at the bottom (the input layer gives 0 there: test/inputs/
+ * test_wheels.c) stops the default effect, GLIDE: pitch bend comes back to exactly 0 and then nothing more is sent.
+ * With no effect offset mixed in, the pitch wheel sends its full scale both ways and 0 at rest (the check read +5945
+ * at the top of the pitch wheel: +8191 with the glide still on). */
+static int bends_since(int n0)
+{
+    int n = 0;
+    for (int i = n0; i < nmlog; i++) n += MLOG[i].out == OUT_USB_ && (MLOG[i].b[0] & 0xF0) == 0xE0;
+    return n;
+}
+static void t_mod_zero(void)
+{
+    h_boot(true);
+    CHECK(L.trk[L.active].sound.wheel == WFX_GLIDE);   /* the default effect */
+    h_wheel(WHEEL_MOD, 127); h_run(3000);               /* left at the top: GLIDE at its depth, wobbling */
+    CHECK(bend_on(1) < -3000);
+    h_wheel(WHEEL_MOD, 0); h_run(WFX_GLIDE_SETTLE_MS);  /* pulled to the bottom */
+    CHECK(bend_on(1) == 0 && app_status().wheel_amount == 0);
+    int n0 = nmlog; h_run(10000);
+    CHECK(bends_since(n0) == 0 && bend_on(1) == 0);     /* no wobble: silent at 0 */
+    static const int PB[] = { 8191, 0, -8192, 0, 4096, -4096, 0 };
+    for (int i = 0; i < (int)(sizeof PB / sizeof PB[0]); i++) {
+        h_wheel(WHEEL_PITCH, PB[i]); h_run(20);
+        n0 = nmlog; h_run(1000);
+        CHECK(bend_on(1) == PB[i] && bends_since(n0) == 0);   /* exactly the wheel, and held there */
+    }
+}
+
 /* QA 40.02 #25: the wheel's effect plays on the active track only, its live notes and its loop; another track's loop
  * plays exactly as without it. Switching track moves the effect and lets the old track go cleanly */
 static uint32_t lap(int ch)                                   /* what ch plays over the next whole loop, from its start */
@@ -1499,6 +1527,7 @@ int main(void)
     }
     RUN(t_pitch_wheel);
     RUN(t_glide_smooth);
+    RUN(t_mod_zero);
     RUN(t_wheel_track);
     RUN(t_track_sound);
     RUN(t_debug_stream);

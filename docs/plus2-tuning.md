@@ -216,9 +216,17 @@ max, 12-bit), each end a little inside the measured one:
 | | measured | built in |
 |---|---|---|
 | pitch | down 849, rest 2049–2054 (about 2176 for a few seconds after some releases), up 3358–3371 | 900 / 2115 / 3320, dead zone ±200 |
-| mod | bottom 873, top 3513–3516 | 900 / – / 3490 |
+| mod | bottom 873 (905–909 just after landing, settling over a few seconds), top 3513–3516 | 900 / – / 3490, 0 up to 980 |
 
-Full bend down and up and CC 0–127 over the whole travel; the dead zone covers both resting points.
+Full bend down and up and CC 0–127 over the whole travel; the pitch dead zone covers both resting points. The mod
+wheel reads 0 up to raw 980 (`WHEEL_MOD_DEAD`, about 3 % of the travel), so its effect is off at the stop even while
+the reading settles or on a unit whose stop reads a little higher. `make BOARD=plus2 test` replays the measured wheel
+traces through the input layer (`firmware/test/inputs/test_wheels.c`): 0 on the mod stop, full scale and 0 at rest on
+the pitch wheel.
+
+If the mod wheel's effect stays on with the wheel at its stop, read the wheel: the STATUS line of the debug stream says
+`wheel GLIDE at N/127`. 62 is raw 2170, about half-way; the probe run measured the stop at 873. A reading that high
+means the wheel is not at its stop, or the stop reads differently on that unit: re-run the probe's `mod` step.
 
 ### Probe stream
 

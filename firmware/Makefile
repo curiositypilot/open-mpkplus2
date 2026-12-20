@@ -109,13 +109,18 @@ ui-anim:
 
 # host tests of the hardware-free music core (core/), built with the host compiler; then the app-level tests (the real
 # app, MIDI out, tempo and UI on a fake board: test/app/harness.h); then the core is compiled for the target once (no
-# code kept) so its RAM budget asserts check the real target sizes
+# code kept) so its RAM budget asserts check the real target sizes. The Plus II also runs its wheels through the real
+# input layer with the raw traces measured on the unit (test/inputs/test_wheels.c)
 APP_SRCS = src/app.c src/app_view.c src/app_store.c src/app_voice.c src/app_wheel.c src/app_menu.c src/tempo.c src/midi.c src/gfx.c $(wildcard src/ui/*.c) core/*.c
 test:
 	@mkdir -p $(BUILD)
 	cc -O2 -std=c11 -Wall -Wextra -Icore test/*.c core/*.c -o $(BUILD)/test_core -lm && $(BUILD)/test_core
 	cc -O2 -std=gnu11 -Wall -Wextra -Wno-unused-parameter -Itest/app/fake -Itest/app -Isrc -Icore -DFW_VERSION_BCD=$(FW_BCD) $(filter-out -DPROBE_MODE -DPROBE_ALWAYS,$(BOARD_DEFS)) \
 	  test/app/*.c $(APP_SRCS) -o $(BUILD)/test_app -lm && $(BUILD)/test_app
+ifeq ($(BOARD),plus2)
+	cc -O2 -std=gnu11 -Wall -Wextra -Wno-unused-parameter -Itest/app/fake -Isrc -Icore -DBOARD_PLUS2 \
+	  test/inputs/test_wheels.c src/inputs.c core/wheelfx.c core/theory.c -o $(BUILD)/test_wheels -lm && $(BUILD)/test_wheels
+endif
 	$(CC) $(ARCH) -std=gnu11 -Wall -Wextra -Icore -fsyntax-only core/*.c
 
 # probe mode on the host: the real probe loop against a scripted board, its stream decoded by tools/plus2_probe.py

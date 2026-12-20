@@ -191,11 +191,16 @@ wheel_cal_t g_wheel_cal[2];
  * at the bottom and 3513-3516 at the top. The settings page in Akai's 1.14 image holds the Mini IV defaults (1300 /
  * 2048 / 3095, hardware map section 4), which would reach full bend and CC 127 well before the ends of the travel (a dead stretch at each end); what the page
  * of this unit holds was not read. So the measured ends are built in, each a little inside the measured end (full
- * bend and CC 127 every time), with a dead zone that covers both resting points. */
+ * bend and CC 127 every time), with a dead zone that covers both resting points. The mod wheel has a dead zone at the
+ * bottom too: its stop reads 905-909 just after the wheel lands and settles to 873 over a few seconds, so everything
+ * up to WHEEL_MOD_DEAD above the calibrated bottom (raw 980, about 3 % of the travel) is 0: the wheel's effect is off
+ * at the stop, with room for a unit whose stop reads a little higher (test/inputs/test_wheels.c). */
 static const wheel_cal_t PLUS2_CAL[2] = { { 900, 2115, 3320 }, { 900, 2115, 3490 } };   /* min, centre, max */
 #define WHEEL_DEAD 200
+#define WHEEL_MOD_DEAD 80
 #else
 #define WHEEL_DEAD 300
+#define WHEEL_MOD_DEAD 0
 #endif
 static uint16_t wh_filt[2]; static int16_t wh_out[2]; static bool wh_init;
 #ifndef BOARD_PLUS2
@@ -223,7 +228,7 @@ static void poll_wheels(void)
             else out = 0;
             out = out > 8191 ? 8191 : out < -8192 ? -8192 : out;
         } else {
-            out = (f - c->min) * 127 / (c->max - c->min);
+            out = (f - c->min - WHEEL_MOD_DEAD) * 127 / (c->max - c->min - WHEEL_MOD_DEAD);   /* 0 up to the dead zone */
             out = out > 127 ? 127 : out < 0 ? 0 : out;
         }
         if (!wh_init || out != wh_out[w]) {
