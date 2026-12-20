@@ -3,8 +3,9 @@
 This page is for the Plus II port only (`--board plus2`, `make BOARD=plus2`). The Mini IV is not affected by anything
 here.
 
-**Status: v2, tuned from probe run `20261219-223831` on MB's unit (section 6).** v1 booted on the unit, showed the
-probe screen and streamed; v2 is the first build whose control map comes from measurements. The pin map comes from
+**Status: v2.1, tuned from probe run `20261219-223831` on MB's unit (section 6; v2.1 images in section 7).** v1
+booted on the unit, showed the probe screen and streamed; v2 is the first build whose control map comes from
+measurements; v2.1 adds the mod wheel's bottom dead zone and the pad replay tests. The pin map comes from
 reading Akai's stock 1.14 image (`docs/hardware/plus2-hardware-map.md`); entries marked [P] there were measured on the
 unit, entries still marked GUESS are unproven.
 Both Plus II images do boot in an emulator (`tools/fw_smoke.py --board plus2`, and `--probe` for the probe image)
@@ -260,7 +261,27 @@ every later snapshot counted as dropped. Two fixes, so a second run is clean:
 - `tools/plus2_probe.py`: the port is read by the MIDI backend's thread through a callback, all the time, not only
   when the walk asks.
 
-## 7. Not done yet
+## 7. v2.1 images
+
+v2.1 = v2 plus the mod wheel's bottom dead zone (`WHEEL_MOD_DEAD`, section 6, Wheels). That is the only firmware
+change since v2: keys, knobs (CC 24–31), screen, lights, encoder and buttons build from the same code, and the Mini IV
+images are byte-identical to upstream (`build-both.sh --baseline`). The pads needed no change (section 6, Pad velocity).
+The firmware version is still 40.07, as in v2, because one `VERSION` serves both boards and the Mini IV must not change:
+tell v2.1 from v2 by the SHA-256, not by the version the bootloader shows.
+
+Built from commit `5b521d9` with xPack arm-none-eabi-gcc 15.2.1; two clean builds gave the same bytes. Flash the
+`_app_package.bin` files (`tools/mpk4_flash.py --board plus2 flash <file> --write`).
+
+| image | file | SHA-256 |
+|---|---|---|
+| Plus II, normal | `firmware/build-plus2/openmpk-plus2_app_package.bin` | `b275cfe402b531bbfc415b620684fe961d9edde529683046641531fdba989d21` |
+| | `firmware/build-plus2/openmpk-plus2.bin` (full) | `7ce65f3a0d2dd7226724f80f4cb8de67da9d4c90f669ebb28e91bb40d3210fe0` |
+| Plus II, probe always | `firmware/build-plus2-probe/openmpk-plus2-probe_app_package.bin` | `69a007eede6ef320928122fca8f2ccf122bcf237e1fdd294a8a34fd2089ab3df` |
+| | `firmware/build-plus2-probe/openmpk-plus2-probe.bin` (full) | `f51ca2bd2da793204c18b61210cb524f9efb04785f64abe022f4418211854a85` |
+| Mini IV | `firmware/build/openmpk4_app_package.bin` | `291ecd4796b602db4fb99b75629eec41bd02de7da9b6cf583d43093a0af1e605` |
+| | `firmware/build/openmpk4.bin` (full) | `8faef4a1a13b6e777b71660ac89575bca0d9769d82f7977b4c4f8e75b51eaab7` |
+
+## 8. Not done yet
 
 - CV pitch, CV mod and GATE out are not driven. The gate pin is held off and the DAC is left idle. Needs a
   multimeter and its own driver.
