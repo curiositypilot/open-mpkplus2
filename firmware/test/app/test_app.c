@@ -1503,8 +1503,13 @@ static void t_armed_start(void) { for (int m = AS_INT; m <= AS_ECHO; m++) armed_
  * (test/inputs/pad_hits.h), at the velocities the input layer gives them (test/inputs/test_pads.c), held as long as he
  * held them: each must play its chord (pad_chord) on the active track's channel, every note at the hit's velocity, and
  * end it when let go; from a fresh boot with nothing pressed first, on another track, after a trip to bank B, and after
- * a power cycle with the settings kept. (The unit itself played them after the 2026-12-20 reflash: the silence came
- * from the state it had stored, which this firmware no longer reaches; see the task's report.) */
+ * a power cycle with the settings kept. The silence was not state stored before the reflash. The most likely cause is
+ * a UI mode that takes pad hits without sending MIDI: TRACKS (entered by an encoder push; pads mute tracks there),
+ * BANK B or STEP EDIT. None of these is stored, so a power cycle clears it. With LATCH on, key note 100 stayed latched
+ * from 41.35 s to 89 s. Any CHORDS pad hit on HOME would have ended it, so no pad hit reached the note path. At
+ * 254.636 s pad 1 moved the bend from the channel-10 track to channel 1 and reset the old channel to 0. Only encoder
+ * push held + pad 1 does that. The parent's own sweep found no stored setting that silences pads without sending CC
+ * or program changes. If it comes back, read the screen header first. */
 #include "../inputs/pad_hits.h"
 static void replay_hits(const char *when)
 {

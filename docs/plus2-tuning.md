@@ -214,12 +214,14 @@ playing: lower the last two `PADV_P` points if hard hits rarely reach 127, raise
 on release; from a fresh boot, on another track, back from bank B and after a power cycle).
 
 **Silent pads in the v2 hands-on check (2026-12-19).** Pads 1–8 sent nothing at 41–59 s and 254 s of the check log
-while keys played on channel 8. None of the pad causes holds up on the host: the recorded hits trigger (above), the
-app sends their chords on USB, and no stored setting silences them except `pad_mode` CC / PROGRAM, which would have
-sent CCs or program changes (there were none). The emulated normal image also played them. After the reflash of
-2026-12-20 the unit played all eight pads (29 hits, chords on channel 1, velocity 35–127), so the cause was the state
-stored on the unit from before the reflash, not the pad path. If it comes back, save the settings and pattern slots
-with the probe image before resetting, so the state can be replayed on the host.
+while keys played on channel 8. The recorded hits still trigger (above), the app still sends their chords on USB, and
+the emulated normal image played them. The most likely cause is a UI mode that takes pad hits without sending MIDI:
+TRACKS (entered by an encoder push; pads mute tracks there), BANK B or STEP EDIT. None of these is stored, so a
+power cycle clears it. With LATCH on, key note 100 stayed latched from 41.35 s to 89 s. Any CHORDS pad hit on HOME
+would have ended it, so no pad hit reached the note path. At 254.636 s pad 1 moved the bend from the channel-10
+track to channel 1 and reset the old channel to 0. Only encoder push held + pad 1 does that. The parent's own sweep
+found no stored setting that silences pads without sending CC or program changes. If it comes back, read the screen
+header first.
 
 **The stray notes 88 and 100 (velocity 73, channel 8) at 89 s, and the bend on channel 10 from 87.6 s** came from
 another path: latched key voices, not pads. With LATCH on, a key chord latched on track 8 (channel 8) keeps sounding on
