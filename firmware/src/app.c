@@ -317,6 +317,11 @@ static void track_set(int t)
     t = wrapi(t, LOOP_TRACKS);
     if (t == L.active) { A.pop = POP_TRACK; A.pop_ms = g_ms; return; }
     arp_clear(&ARP);                                  /* its notes end on the track they started on */
+#ifdef BOARD_PLUS2
+    /* LATCH: what it holds is dropped (note-offs on the track it started on), so nothing latched stays behind for
+     * OCT or a setting to re-voice on the old track. LATCH stays on; keys still down keep sounding as before. */
+    voice_unlatch_all();
+#endif
     looper_set_active(&L, (uint8_t)t);
     A.pop = POP_TRACK; A.pop_ms = g_ms;
 }

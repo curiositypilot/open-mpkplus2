@@ -201,7 +201,10 @@ edit plays at once.
 ARP turns it on; keys and pads then feed it, and the ARP screen shows its notes while it plays. LATCH keeps the notes after you let go.
 **LATCH with the arp off** works on the keys and chord pads: what you play sounds on after you let go; the next press
 with all fingers up replaces it, more presses while something is still held add to it, LATCH off ends it all.
-Latched notes follow the settings and the mod wheel as held ones do and are recorded as held: until they stop. Hold ARP and turn the knobs for
+Latched notes follow the settings and the mod wheel as held ones do and are recorded as held: until they stop.
+On the MPK mini Plus II a track change (BANK - / +, or encoder push held + a pad) ends what LATCH holds, on the channel
+it started on; LATCH stays on and the next chord latches on the new track. Keys still down at the change sound on
+until you let go. (On the MPK mini IV, as upstream, latched notes stay on the old track until replaced.) Hold ARP and turn the knobs for
 DIVISION, SWING, MODE, OCT, LATCH, SYNC, GATE, BPM (printed above the knobs), or turn the encoder for the mode. The
 SHIFT + key labels set division, mode, chord, octaves and swing. Gate, accent and ratchet are also in the menu
 (SHIFT + ARP). The looper records the arp's notes.

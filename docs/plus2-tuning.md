@@ -230,6 +230,15 @@ channel 8 when the active track changes (BANK − / +); the wheels follow the ne
 octave apart. The host harness reproduces it: latched keys on track 8, BANK +, OCT − / OCT + give note-ons on
 channel 8 an octave apart while the bend moves to the new track's channel.
 
+**Fix (MB's call, 2026-12-21: drop, not move).** On the Plus II a track change ends what LATCH holds: `track_set()`
+in `firmware/src/app.c` sends the note-offs of every latched key and pad voice on the channel it started on
+(`voice_unlatch_all()`, Plus II only, so the Mini IV image is unchanged) before the new track becomes active. LATCH
+stays on and the next chord latches on the new track; a key still down at the change sounds on and ends on its own
+channel. Both track changes (BANK − / +, encoder push held + pad) go through `track_set()`.
+`t_latch_track_change` in `test/app/test_app.c` (`make BOARD=plus2 test`) replays it: LATCH on, keys held and
+released on track 8, BANK + (and encoder push + pad 1): note-offs on channel 8 at the change, then OCT + / OCT −
+send no note-on on any channel. Without the fix it fails with four note-ons on channel 8.
+
 ### Wheels
 
 The settings page of the 1.14 image carries the Mini IV numbers (1300 / 2048 / 3095), which reach full bend and

@@ -1551,6 +1551,68 @@ static void t_pad_replay(void)
     replay_hits("after a power cycle");
 }
 
+#ifdef BOARD_PLUS2
+/* ------------------------------------------------------------------ LATCH across a track change (task t_13527fff)
+ * In MB's v2 check, key notes latched on T8 (channel 8) stayed latched after BANK + moved to another track, and OCT
+ * re-played them on channel 8 (the stray notes 88/100, velocity 73). MB's rule (t_d6df10d5): a track change drops
+ * what LATCH holds. The latched notes end on the channel they started on at the change, OCT sounds nothing
+ * afterwards, LATCH stays on and a new chord latches on the new track. A key still down at the change keeps sounding
+ * and ends on its own channel when let go. Both track changes: BANK +/- and encoder push held + pad. */
+static int ch_msgs(int n0, int ch, bool on)          /* USB note-ons (on) or note-offs on channel ch (1..16) since n0 */
+{
+    int c = 0;
+    for (int i = n0; i < nmlog; i++) {
+        const mmsg_t *m = &MLOG[i];
+        bool note = (m->b[0] & 0xE0) == 0x80;
+        if (m->out == OUT_USB_ && note && (m->b[0] & 15) == ch - 1 && is_on(m) == on) c++;
+    }
+    return c;
+}
+static int any_ons(int n0)
+{
+    int c = 0;
+    for (int i = n0; i < nmlog; i++) c += MLOG[i].out == OUT_USB_ && is_on(&MLOG[i]);
+    return c;
+}
+static void t_latch_track_change(void)
+{
+    uint8_t now[64];
+    for (int path = 0; path < 2; path++) {               /* 0: BANK +, 1: encoder push held + pad 1 */
+        h_boot(true);
+        h_press(BTN_MINUS); h_run(100); CHECK(L.active == 7 && L.trk[7].ch == 7);   /* T8, channel 8 */
+        h_press(BTN_LATCH); CHECK(ARP.latch && !S.play.arp_on);
+        h_key(4, true); h_run(50); h_key(7, true); h_run(300); h_key(4, false); h_key(7, false); h_run(200);
+        CHECK(sounding_on(8, now) == 2);                 /* latched on channel 8 */
+        int n0 = nmlog;
+        if (path == 0) h_press(BTN_PLUS);
+        else { h_btn(BTN_ENC_PUSH, true); h_run(30); h_pad(0, true); h_run(30); h_pad(0, false); h_btn(BTN_ENC_PUSH, false); }
+        h_run(100);
+        int offs = ch_msgs(n0, 8, false);
+        printf("  %s: %d note-offs on channel 8 at the track change, %d still sounding\n",
+               path ? "encoder push + pad 1" : "BANK +", offs, sounding_on(8, now));
+        CHECK(L.active == 0 && ARP.latch && offs >= 2 && sounding_on(8, now) == 0 && stuck_notes() == 0);
+        n0 = nmlog;
+        h_press(BTN_OCT_UP); h_run(300); h_press(BTN_OCT_DN); h_run(300);
+        printf("  then OCT + and OCT -: %d note-ons (channel 8: %d)\n", any_ons(n0), ch_msgs(n0, 8, true));
+        CHECK(any_ons(n0) == 0 && stuck_notes() == 0 && dups == 0 && orphans == 0);
+        /* LATCH still on: a new chord latches on the new track */
+        tap_key(0, 50); h_run(200);
+        CHECK(sounding_on(1, now) == 1 && sounding_on(8, now) == 0);
+        h_press(BTN_LATCH); h_run(200); CHECK(stuck_notes() == 0);
+    }
+    /* a key still down at the change sounds on and ends on the channel it started on when let go */
+    h_boot(true);
+    h_press(BTN_MINUS); h_run(100); h_press(BTN_LATCH);
+    h_key(4, true); h_run(100);
+    h_press(BTN_PLUS); h_run(100);
+    CHECK(L.active == 0 && sounding_on(8, now) == 1);
+    int n0 = nmlog;
+    h_key(4, false); h_run(200);                         /* released on T1 with LATCH on: it latches, on channel 8 */
+    h_press(BTN_MINUS); h_run(100);                      /* the next change drops it */
+    CHECK(ch_msgs(n0, 8, false) >= 1 && sounding_on(8, now) == 0 && stuck_notes() == 0 && dups == 0 && orphans == 0);
+}
+#endif
+
 int main(void)
 {
     RUN(t_boot);
@@ -1586,6 +1648,9 @@ int main(void)
     RUN(t_debug_stream);
     RUN(t_stock_note_map);
     RUN(t_pad_replay);
+#ifdef BOARD_PLUS2
+    RUN(t_latch_track_change);
+#endif
     RUN(t_latch);
     for (live_param = 0; live_param < sizeof PARAM / sizeof PARAM[0]; live_param++) run(PARAM[live_param].name, t_live_setting);
     RUN(t_live_arp);
