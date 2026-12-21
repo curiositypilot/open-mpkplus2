@@ -22,8 +22,12 @@ MIDI out. Akai's bootloader stays untouched: back to stock any time.
 ## Status
 
 **v2.1 runs on a real MPK mini Plus II** and passes the full hands-on check: keys, pads, pitch wheel, mod wheel,
-knobs 1-8, encoder and buttons. Every offline test, the emulated boots and the flasher gates pass for both boards.
-Not done yet: the CV pitch, CV mod and GATE outputs are not driven.
+knobs 1-8, encoder, buttons, screen and lights. **Tested on one unit only** (the author's), from commit `297cdcc`;
+later commits are checked by the host tests, not yet on hardware. Every offline test, the emulated boots and the
+flasher gates pass for both boards. Not done yet: the CV pitch, CV mod and GATE outputs are not driven.
+
+**If something goes wrong:** unplug, hold **SHIFT + UNDO** while plugging in to reach update mode, then re-flash
+Akai's stock 1.14 image (`python3 tools/mpk4_flash.py --board plus2 flash stock --write`). See [Safety](#safety).
 
 **Next:** we are building firmware updates for more DAWless devices, so the same looper and harmony engine can run on
 other hardware you already own.
